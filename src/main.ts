@@ -49,7 +49,16 @@ import {
 } from "./collection";
 import type { HistoryEntry } from "./account";
 import type { GhostTeam } from "./ghosts";
-import { GROUP_ROUNDS, LIVES, QUALIFY_PER_GROUP, Tournament, type FightOutcome } from "./tournament";
+import {
+  GROUP_ROUNDS,
+  LIVES,
+  QUALIFY_PER_GROUP,
+  Tournament,
+  restoreTournamentState,
+  saveTournamentState,
+  type FightOutcome,
+  type SavedTournamentState,
+} from "./tournament";
 import { APP_VERSION } from "./version";
 
 const root = document.getElementById("app")!;
@@ -104,6 +113,9 @@ let deckDraft: string[] | null = null;
 let loadStage: "loading" | "ready" = "loading";
 let loadTimer: number | null = null;
 let ghostLoading = false; // buscando o time salvo de outro jogador para a rodada
+let savedRun: { v: string; at: number; state: SavedTournamentState } | null = null;
+let saveTimer: number | null = null;
+let runToken = 0; // identifica o torneio atual (evita salvar torneio antigo)
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
@@ -279,6 +291,7 @@ function homeHtml(): string {
     (av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${av}</button>`,
   ).join("");
   const deckErr = validateDeck(a.deck, a.collection);
+  const canContinue = !!savedRun && savedRun.v === APP_VERSION;
   return `<header>
     ${brandHtml()}
     <div class="hstats">
@@ -305,6 +318,8 @@ function homeHtml(): string {
     </section>
     <section class="panel play-panel">
       <button class="btn primary bigbtn" data-act="play" ${deckErr ? "disabled" : ""}>▶ Jogar</button>
+      ${canContinue ? `<button class="btn bigbtn" data-act="continue-run">▶ Continuar torneio</button>
+      <p class="muted">${esc(runLabel(savedRun!.state))}</p>` : ""}
       <p class="muted">Torneio com 16 jogadores: Grupos A e B (8 cada) → fase de vidas (3 ❤).</p>
       <div class="home-menu">
         <button class="btn" data-act="open-coll" data-v="loja">🛍️ Loja de boosters</button>
@@ -356,8 +371,10 @@ function enterAccount(acc: Account, pin: string): void {
   collMsg = "";
   boosterReveal = null;
   deckDraft = null;
+  savedRun = null;
   screen = "home";
   render();
+  void loadSavedRun();
 }
 
 async function submitAuth(): Promise<void> {
@@ -441,6 +458,12 @@ function logout(): void {
   account = null;
   sessionPin = "";
   tour = null;
+  savedRun = null;
+  runToken++;
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
   battle = null;
   boosterReveal = null;
   deckDraft = null;
@@ -467,6 +490,14 @@ function play(): void {
     clearTimeout(loadTimer);
     loadTimer = null;
   }
+  runToken++;
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  savedRun = null;
+  // Novo torneio apaga o torneio salvo anterior.
+  void api("/api/tournament/save", { username: account.username, pin: sessionPin, state: null });
   homeMsg = "";
   tour = new Tournament(
     (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -502,6 +533,86 @@ function enterTournament(): void {
   if (!tour || view !== "tload" || loadStage !== "ready") return;
   tour.startNextRound();
   view = "recruit";
+  render();
+  void loadGhost();
+}
+
+// ---------- torneio em andamento: salvar e continuar ----------
+
+function runLabel(state: SavedTournamentState): string {
+  const round = state?.match?.round ?? 1;
+  const phase = state?.phase === "vidas" ? "Fase de vidas" : "Fase de grupos";
+  return `Torneio salvo: ${phase} · rodada ${round}.`;
+}
+
+async function loadSavedRun(): Promise<void> {
+  if (!account) return;
+  const acc = account;
+  const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
+  if (account !== acc) return;
+  const run = res.ok ? (res.data.run as { v?: string; at?: number; state?: SavedTournamentState } | null) : null;
+  savedRun = run && run.v === APP_VERSION && run.state ? { v: run.v, at: run.at ?? 0, state: run.state } : null;
+  if (screen === "home") render();
+}
+
+function clearSavedRun(): void {
+  savedRun = null;
+  if (!account) return;
+  const acc = account;
+  const pin = sessionPin;
+  void api("/api/tournament/save", { username: acc.username, pin, state: null });
+}
+
+// Salva o torneio atual no servidor (com atraso leve para juntar ações seguidas).
+function queueSave(): void {
+  if (!account || !tour || tour.finished) return;
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    void saveRunNow();
+  }, 800);
+}
+
+async function saveRunNow(): Promise<void> {
+  if (!account || !tour || tour.finished) return;
+  const token = runToken;
+  const state = saveTournamentState(tour);
+  const body = { username: account.username, pin: sessionPin, v: APP_VERSION, state };
+  const res = await api("/api/tournament/save", body);
+  if (token !== runToken) return;
+  if (res.ok) savedRun = { v: APP_VERSION, at: Date.now(), state };
+  else savedRun = null;
+}
+
+function continueTournament(): void {
+  if (!account) return;
+  const run = savedRun && savedRun.v === APP_VERSION ? savedRun : null;
+  const t = run ? restoreTournamentState(run.state) : null;
+  if (!t || t.finished) {
+    homeMsg = "err:O torneio salvo não pôde ser continuado. Comece um novo.";
+    clearSavedRun();
+    render();
+    return;
+  }
+  stopTimer();
+  if (loadTimer !== null) {
+    clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+  homeMsg = "";
+  tour = t;
+  match = t.match;
+  diary = [];
+  battle = null;
+  sel = null;
+  drag = null;
+  xpGained = 0;
+  coinsGained = 0;
+  levelUp = null;
+  saveState = "idle";
+  ghostLoading = false;
+  view = "recruit";
+  screen = "game";
   render();
   void loadGhost();
 }
@@ -1291,6 +1402,7 @@ function render(): void {
     root.innerHTML = endHtml();
   } else {
     root.innerHTML = recruitHtml();
+    queueSave();
   }
 }
 
@@ -1329,7 +1441,10 @@ function startFight(): void {
   void submitTeam();
   const out: FightOutcome = tour.resolveHumanFight();
   diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
-  if (out.finished) void saveResult();
+  if (out.finished) {
+    clearSavedRun();
+    void saveResult();
+  }
   const res = out.result;
   const opp = out.opponent;
   if (!res || !opp) {
@@ -1394,6 +1509,7 @@ function continueAfterBattle(): void {
   battle = null;
   sel = null;
   if (tour!.finished) {
+    clearSavedRun();
     view = "end";
   } else {
     tour!.startNextRound();
@@ -1441,6 +1557,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "play":
       play();
+      break;
+    case "continue-run":
+      continueTournament();
       break;
     case "home":
       stopTimer();
@@ -1718,6 +1837,7 @@ async function boot(): Promise<void> {
           sessionPin = saved.pin;
           screen = "home";
           render();
+          void loadSavedRun();
           return;
         }
       }

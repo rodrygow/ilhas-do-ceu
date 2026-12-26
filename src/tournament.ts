@@ -7,11 +7,14 @@
 
 import {
   CLASSES,
+  ITEM_BY_ID,
+  UNIT_BY_ID,
   rng,
   shuffle,
   simulate,
   type BattleResult,
   type ClassId,
+  type ItemId,
   type UnitInst,
 } from "./core";
 import { Match, botDeckFor, botTeamFor, unitPower } from "./game";
@@ -458,4 +461,248 @@ export class Tournament {
   humanCoins(): number {
     return coinReward(this.humanSummary());
   }
+}
+
+// ---------- salvar / restaurar torneio em andamento ----------
+// Guarda só o estado essencial: seed, rodada, fase, vidas/pontos dos
+// participantes, ouro, loja, mão, campo, itens e confrontos da rodada.
+
+export interface SavedMatchState {
+  round: number;
+  gold: number;
+  shop: (string | null)[];
+  hand: UnitInst[];
+  items: ItemId[];
+  field: UnitInst[];
+  nextUid: number;
+  deck: string[] | null;
+}
+
+export interface SavedEntrantState {
+  id: string;
+  name: string;
+  avatar: string;
+  level: number;
+  human: boolean;
+  favClass?: ClassId;
+  botDeck?: string[];
+  team: UnitInst[];
+  group: "A" | "B";
+  points: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  lives: number;
+  alive: boolean;
+  placement: number;
+}
+
+export interface SavedTournamentState {
+  seed: number;
+  phase: Phase;
+  groupRound: number;
+  livesRound: number;
+  match: SavedMatchState;
+  entrants: SavedEntrantState[];
+  pairings: [string, string][];
+  finished: boolean;
+  placement: number;
+  championId: string | null;
+  humanGroupWins: number;
+  humanGroupDraws: number;
+  humanLivesWins: number;
+  humanQualified: boolean;
+  humanChampion: boolean;
+  humanGroupPos: number;
+  nextUid: number;
+}
+
+function copyUnits(list: UnitInst[]): UnitInst[] {
+  return list.map((u) => (u.items && u.items.length ? { ...u, items: [...u.items] } : { ...u }));
+}
+
+export function saveTournamentState(t: Tournament): SavedTournamentState {
+  return {
+    seed: t.seed,
+    phase: t.phase,
+    groupRound: t.groupRound,
+    livesRound: t.livesRound,
+    match: {
+      round: t.match.round,
+      gold: t.match.gold,
+      shop: [...t.match.shop],
+      hand: copyUnits(t.match.hand),
+      items: [...t.match.items],
+      field: copyUnits(t.match.human.field),
+      nextUid: t.match.nextUid,
+      deck: t.match.deck ? [...t.match.deck] : null,
+    },
+    entrants: t.entrants.map((e) => ({
+      id: e.id,
+      name: e.name,
+      avatar: e.avatar,
+      level: e.level,
+      human: e.human,
+      favClass: e.favClass,
+      botDeck: e.botDeck ? [...e.botDeck] : undefined,
+      team: copyUnits(e.team),
+      group: e.group,
+      points: e.points,
+      wins: e.wins,
+      draws: e.draws,
+      losses: e.losses,
+      lives: e.lives,
+      alive: e.alive,
+      placement: e.placement,
+    })),
+    pairings: t.pairings.map(([a, b]) => [a.id, b.id] as [string, string]),
+    finished: t.finished,
+    placement: t.placement,
+    championId: t.champion?.id ?? null,
+    humanGroupWins: t.humanGroupWins,
+    humanGroupDraws: t.humanGroupDraws,
+    humanLivesWins: t.humanLivesWins,
+    humanQualified: t.humanQualified,
+    humanChampion: t.humanChampion,
+    humanGroupPos: t.humanGroupPos,
+    nextUid: t.nextUid,
+  };
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+function intIn(v: unknown, min: number, max: number): number | null {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
+function parseUnits(raw: unknown, max: number): UnitInst[] | null {
+  if (!Array.isArray(raw) || raw.length > max) return null;
+  const out: UnitInst[] = [];
+  for (const r of raw) {
+    if (!isObj(r)) return null;
+    const uid = intIn(r.uid, 1, 1e9);
+    const unitId = typeof r.unitId === "string" && UNIT_BY_ID[r.unitId] ? r.unitId : null;
+    const stars = intIn(r.stars, 1, 3);
+    if (uid === null || !unitId || stars === null) return null;
+    const inst: UnitInst = { uid, unitId, stars: stars as 1 | 2 | 3 };
+    if (Array.isArray(r.items) && r.items.length > 0) {
+      const items = r.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, 4);
+      if (items.length > 0) inst.items = items;
+    }
+    out.push(inst);
+  }
+  return out;
+}
+
+// Valida e monta o torneio salvo. Devolve null se o estado for inválido.
+export function restoreTournamentState(raw: unknown): Tournament | null {
+  if (!isObj(raw)) return null;
+  const seed = intIn(raw.seed, 0, 0xffffffff);
+  const phase = raw.phase;
+  if (seed === null) return null;
+  if (phase !== "grupos" && phase !== "vidas") return null;
+  const m = raw.match;
+  if (!isObj(m)) return null;
+  const round = intIn(m.round, 1, MAX_LIVES_ROUNDS);
+  const gold = intIn(m.gold, 0, 999);
+  if (round === null || gold === null) return null;
+  if (!Array.isArray(m.shop) || m.shop.length > 5) return null;
+  const shop: (string | null)[] = [];
+  for (let i = 0; i < 5; i++) {
+    const id = m.shop[i];
+    shop.push(typeof id === "string" && UNIT_BY_ID[id] ? id : null);
+  }
+  const hand = parseUnits(m.hand, 6);
+  const field = parseUnits(m.field, 6);
+  if (!hand || !field) return null;
+  const items = Array.isArray(m.items)
+    ? m.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, 20)
+    : [];
+  let deck: string[] | null = null;
+  if (Array.isArray(m.deck)) {
+    deck = m.deck.filter((x): x is string => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 10);
+  }
+  const matchNextUid = intIn(m.nextUid, 1, 1e9) ?? 1;
+  if (!Array.isArray(raw.entrants) || raw.entrants.length !== 16) return null;
+  const entrants: Entrant[] = [];
+  for (const e of raw.entrants) {
+    if (!isObj(e)) return null;
+    const id = typeof e.id === "string" && e.id ? e.id.slice(0, 16) : null;
+    const team = parseUnits(e.team, 10);
+    if (!id || !team) return null;
+    const group = e.group === "B" ? "B" : "A";
+    const entrant: Entrant = {
+      id,
+      name: typeof e.name === "string" ? e.name.slice(0, 24) : "Jogador",
+      avatar: typeof e.avatar === "string" ? e.avatar.slice(0, 8) : "🦊",
+      level: intIn(e.level, 1, 99) ?? 1,
+      human: e.human === true,
+      team,
+      group,
+      points: intIn(e.points, 0, 999) ?? 0,
+      wins: intIn(e.wins, 0, 999) ?? 0,
+      draws: intIn(e.draws, 0, 999) ?? 0,
+      losses: intIn(e.losses, 0, 999) ?? 0,
+      lives: intIn(e.lives, 0, LIVES) ?? 0,
+      alive: e.alive === true,
+      placement: intIn(e.placement, 0, 16) ?? 0,
+    };
+    if (typeof e.favClass === "string" && CLASSES.some((c) => c.id === e.favClass)) entrant.favClass = e.favClass as ClassId;
+    if (Array.isArray(e.botDeck)) {
+      entrant.botDeck = e.botDeck.filter((x): x is string => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
+    }
+    entrants.push(entrant);
+  }
+  const human = entrants.find((e) => e.human);
+  if (!human || entrants.filter((e) => e.human).length !== 1) return null;
+  const t = new Tournament(seed, { nickname: human.name, avatar: human.avatar, level: human.level }, deck);
+  t.entrants = entrants;
+  t.human = human;
+  t.groups = {
+    A: entrants.filter((e) => e.group === "A"),
+    B: entrants.filter((e) => e.group === "B"),
+  };
+  if (t.groups.A.length !== GROUP_SIZE || t.groups.B.length !== GROUP_SIZE) return null;
+  const byId = new Map(entrants.map((e) => [e.id, e]));
+  const pairings: [Entrant, Entrant][] = [];
+  if (Array.isArray(raw.pairings)) {
+    for (const p of raw.pairings.slice(0, 8)) {
+      if (!Array.isArray(p) || p.length < 2) continue;
+      const a = byId.get(String(p[0]));
+      const b = byId.get(String(p[1]));
+      if (a && b && a !== b) pairings.push([a, b]);
+    }
+  }
+  // o humano entra sempre como lado "a"
+  t.pairings = pairings.map(([a, b]) => (b.human ? [b, a] : [a, b]) as [Entrant, Entrant]);
+  t.phase = phase;
+  t.groupRound = intIn(raw.groupRound, 0, GROUP_ROUNDS) ?? 0;
+  t.livesRound = intIn(raw.livesRound, 0, MAX_LIVES_ROUNDS) ?? 0;
+  t.finished = false;
+  t.placement = intIn(raw.placement, 0, 16) ?? 0;
+  t.champion = typeof raw.championId === "string" ? byId.get(raw.championId) ?? null : null;
+  t.humanGroupWins = intIn(raw.humanGroupWins, 0, GROUP_ROUNDS) ?? 0;
+  t.humanGroupDraws = intIn(raw.humanGroupDraws, 0, GROUP_ROUNDS) ?? 0;
+  t.humanLivesWins = intIn(raw.humanLivesWins, 0, MAX_LIVES_ROUNDS) ?? 0;
+  t.humanQualified = raw.humanQualified === true;
+  t.humanChampion = raw.humanChampion === true;
+  t.humanGroupPos = intIn(raw.humanGroupPos, 0, GROUP_SIZE) ?? 0;
+  t.nextUid = intIn(raw.nextUid, 1, 1e9) ?? 1;
+  // estado do jogador humano na partida
+  t.match.round = round;
+  t.match.gold = gold;
+  t.match.shop = shop;
+  t.match.hand = hand;
+  t.match.items = items;
+  t.match.human.field = field;
+  t.match.nextUid = matchNextUid;
+  t.match.deck = deck;
+  // sorteios seguintes continuam diferentes do início da partida
+  t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
+  t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);
+  return t;
 }

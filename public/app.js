@@ -1346,9 +1346,207 @@ class Tournament {
     return coinReward(this.humanSummary());
   }
 }
+function copyUnits(list) {
+  return list.map((u) => u.items && u.items.length ? { ...u, items: [...u.items] } : { ...u });
+}
+function saveTournamentState(t) {
+  return {
+    seed: t.seed,
+    phase: t.phase,
+    groupRound: t.groupRound,
+    livesRound: t.livesRound,
+    match: {
+      round: t.match.round,
+      gold: t.match.gold,
+      shop: [...t.match.shop],
+      hand: copyUnits(t.match.hand),
+      items: [...t.match.items],
+      field: copyUnits(t.match.human.field),
+      nextUid: t.match.nextUid,
+      deck: t.match.deck ? [...t.match.deck] : null
+    },
+    entrants: t.entrants.map((e) => ({
+      id: e.id,
+      name: e.name,
+      avatar: e.avatar,
+      level: e.level,
+      human: e.human,
+      favClass: e.favClass,
+      botDeck: e.botDeck ? [...e.botDeck] : undefined,
+      team: copyUnits(e.team),
+      group: e.group,
+      points: e.points,
+      wins: e.wins,
+      draws: e.draws,
+      losses: e.losses,
+      lives: e.lives,
+      alive: e.alive,
+      placement: e.placement
+    })),
+    pairings: t.pairings.map(([a, b]) => [a.id, b.id]),
+    finished: t.finished,
+    placement: t.placement,
+    championId: t.champion?.id ?? null,
+    humanGroupWins: t.humanGroupWins,
+    humanGroupDraws: t.humanGroupDraws,
+    humanLivesWins: t.humanLivesWins,
+    humanQualified: t.humanQualified,
+    humanChampion: t.humanChampion,
+    humanGroupPos: t.humanGroupPos,
+    nextUid: t.nextUid
+  };
+}
+function isObj(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function intIn(v, min, max) {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n < min || n > max)
+    return null;
+  return n;
+}
+function parseUnits(raw, max) {
+  if (!Array.isArray(raw) || raw.length > max)
+    return null;
+  const out = [];
+  for (const r of raw) {
+    if (!isObj(r))
+      return null;
+    const uid = intIn(r.uid, 1, 1e9);
+    const unitId = typeof r.unitId === "string" && UNIT_BY_ID[r.unitId] ? r.unitId : null;
+    const stars = intIn(r.stars, 1, 3);
+    if (uid === null || !unitId || stars === null)
+      return null;
+    const inst = { uid, unitId, stars };
+    if (Array.isArray(r.items) && r.items.length > 0) {
+      const items = r.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 4);
+      if (items.length > 0)
+        inst.items = items;
+    }
+    out.push(inst);
+  }
+  return out;
+}
+function restoreTournamentState(raw) {
+  if (!isObj(raw))
+    return null;
+  const seed = intIn(raw.seed, 0, 4294967295);
+  const phase = raw.phase;
+  if (seed === null)
+    return null;
+  if (phase !== "grupos" && phase !== "vidas")
+    return null;
+  const m = raw.match;
+  if (!isObj(m))
+    return null;
+  const round = intIn(m.round, 1, MAX_LIVES_ROUNDS);
+  const gold = intIn(m.gold, 0, 999);
+  if (round === null || gold === null)
+    return null;
+  if (!Array.isArray(m.shop) || m.shop.length > 5)
+    return null;
+  const shop = [];
+  for (let i = 0;i < 5; i++) {
+    const id = m.shop[i];
+    shop.push(typeof id === "string" && UNIT_BY_ID[id] ? id : null);
+  }
+  const hand = parseUnits(m.hand, 6);
+  const field = parseUnits(m.field, 6);
+  if (!hand || !field)
+    return null;
+  const items = Array.isArray(m.items) ? m.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 20) : [];
+  let deck = null;
+  if (Array.isArray(m.deck)) {
+    deck = m.deck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 10);
+  }
+  const matchNextUid = intIn(m.nextUid, 1, 1e9) ?? 1;
+  if (!Array.isArray(raw.entrants) || raw.entrants.length !== 16)
+    return null;
+  const entrants = [];
+  for (const e of raw.entrants) {
+    if (!isObj(e))
+      return null;
+    const id = typeof e.id === "string" && e.id ? e.id.slice(0, 16) : null;
+    const team = parseUnits(e.team, 10);
+    if (!id || !team)
+      return null;
+    const group = e.group === "B" ? "B" : "A";
+    const entrant = {
+      id,
+      name: typeof e.name === "string" ? e.name.slice(0, 24) : "Jogador",
+      avatar: typeof e.avatar === "string" ? e.avatar.slice(0, 8) : "\uD83E\uDD8A",
+      level: intIn(e.level, 1, 99) ?? 1,
+      human: e.human === true,
+      team,
+      group,
+      points: intIn(e.points, 0, 999) ?? 0,
+      wins: intIn(e.wins, 0, 999) ?? 0,
+      draws: intIn(e.draws, 0, 999) ?? 0,
+      losses: intIn(e.losses, 0, 999) ?? 0,
+      lives: intIn(e.lives, 0, LIVES) ?? 0,
+      alive: e.alive === true,
+      placement: intIn(e.placement, 0, 16) ?? 0
+    };
+    if (typeof e.favClass === "string" && CLASSES.some((c) => c.id === e.favClass))
+      entrant.favClass = e.favClass;
+    if (Array.isArray(e.botDeck)) {
+      entrant.botDeck = e.botDeck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
+    }
+    entrants.push(entrant);
+  }
+  const human = entrants.find((e) => e.human);
+  if (!human || entrants.filter((e) => e.human).length !== 1)
+    return null;
+  const t = new Tournament(seed, { nickname: human.name, avatar: human.avatar, level: human.level }, deck);
+  t.entrants = entrants;
+  t.human = human;
+  t.groups = {
+    A: entrants.filter((e) => e.group === "A"),
+    B: entrants.filter((e) => e.group === "B")
+  };
+  if (t.groups.A.length !== GROUP_SIZE || t.groups.B.length !== GROUP_SIZE)
+    return null;
+  const byId = new Map(entrants.map((e) => [e.id, e]));
+  const pairings = [];
+  if (Array.isArray(raw.pairings)) {
+    for (const p of raw.pairings.slice(0, 8)) {
+      if (!Array.isArray(p) || p.length < 2)
+        continue;
+      const a = byId.get(String(p[0]));
+      const b = byId.get(String(p[1]));
+      if (a && b && a !== b)
+        pairings.push([a, b]);
+    }
+  }
+  t.pairings = pairings.map(([a, b]) => b.human ? [b, a] : [a, b]);
+  t.phase = phase;
+  t.groupRound = intIn(raw.groupRound, 0, GROUP_ROUNDS) ?? 0;
+  t.livesRound = intIn(raw.livesRound, 0, MAX_LIVES_ROUNDS) ?? 0;
+  t.finished = false;
+  t.placement = intIn(raw.placement, 0, 16) ?? 0;
+  t.champion = typeof raw.championId === "string" ? byId.get(raw.championId) ?? null : null;
+  t.humanGroupWins = intIn(raw.humanGroupWins, 0, GROUP_ROUNDS) ?? 0;
+  t.humanGroupDraws = intIn(raw.humanGroupDraws, 0, GROUP_ROUNDS) ?? 0;
+  t.humanLivesWins = intIn(raw.humanLivesWins, 0, MAX_LIVES_ROUNDS) ?? 0;
+  t.humanQualified = raw.humanQualified === true;
+  t.humanChampion = raw.humanChampion === true;
+  t.humanGroupPos = intIn(raw.humanGroupPos, 0, GROUP_SIZE) ?? 0;
+  t.nextUid = intIn(raw.nextUid, 1, 1e9) ?? 1;
+  t.match.round = round;
+  t.match.gold = gold;
+  t.match.shop = shop;
+  t.match.hand = hand;
+  t.match.items = items;
+  t.match.human.field = field;
+  t.match.nextUid = matchNextUid;
+  t.match.deck = deck;
+  t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
+  t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);
+  return t;
+}
 
 // src/version.ts
-var APP_VERSION = "1.0.0";
+var APP_VERSION = "1.1.0";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -1381,6 +1579,9 @@ var deckDraft = null;
 var loadStage = "loading";
 var loadTimer = null;
 var ghostLoading = false;
+var savedRun = null;
+var saveTimer = null;
+var runToken = 0;
 function esc(s) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
@@ -1527,6 +1728,7 @@ function homeHtml() {
   const draft = profileDraft ?? { nickname: a.nickname, avatar: a.avatar };
   const avatars = AVATARS.map((av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${av}</button>`).join("");
   const deckErr = validateDeck(a.deck, a.collection);
+  const canContinue = !!savedRun && savedRun.v === APP_VERSION;
   return `<header>
     ${brandHtml()}
     <div class="hstats">
@@ -1553,6 +1755,8 @@ function homeHtml() {
     </section>
     <section class="panel play-panel">
       <button class="btn primary bigbtn" data-act="play" ${deckErr ? "disabled" : ""}>▶ Jogar</button>
+      ${canContinue ? `<button class="btn bigbtn" data-act="continue-run">▶ Continuar torneio</button>
+      <p class="muted">${esc(runLabel(savedRun.state))}</p>` : ""}
       <p class="muted">Torneio com 16 jogadores: Grupos A e B (8 cada) → fase de vidas (3 ❤).</p>
       <div class="home-menu">
         <button class="btn" data-act="open-coll" data-v="loja">\uD83D\uDECD️ Loja de boosters</button>
@@ -1601,8 +1805,10 @@ function enterAccount(acc, pin) {
   collMsg = "";
   boosterReveal = null;
   deckDraft = null;
+  savedRun = null;
   screen = "home";
   render();
+  loadSavedRun();
 }
 async function submitAuth() {
   if (busy)
@@ -1683,6 +1889,12 @@ function logout() {
   account = null;
   sessionPin = "";
   tour = null;
+  savedRun = null;
+  runToken++;
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
   battle = null;
   boosterReveal = null;
   deckDraft = null;
@@ -1709,6 +1921,13 @@ function play() {
     clearTimeout(loadTimer);
     loadTimer = null;
   }
+  runToken++;
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  savedRun = null;
+  api("/api/tournament/save", { username: account.username, pin: sessionPin, state: null });
   homeMsg = "";
   tour = new Tournament((Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, {
     nickname: account.nickname,
@@ -1741,6 +1960,88 @@ function enterTournament() {
     return;
   tour.startNextRound();
   view = "recruit";
+  render();
+  loadGhost();
+}
+function runLabel(state) {
+  const round = state?.match?.round ?? 1;
+  const phase = state?.phase === "vidas" ? "Fase de vidas" : "Fase de grupos";
+  return `Torneio salvo: ${phase} · rodada ${round}.`;
+}
+async function loadSavedRun() {
+  if (!account)
+    return;
+  const acc = account;
+  const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
+  if (account !== acc)
+    return;
+  const run = res.ok ? res.data.run : null;
+  savedRun = run && run.v === APP_VERSION && run.state ? { v: run.v, at: run.at ?? 0, state: run.state } : null;
+  if (screen === "home")
+    render();
+}
+function clearSavedRun() {
+  savedRun = null;
+  if (!account)
+    return;
+  const acc = account;
+  const pin = sessionPin;
+  api("/api/tournament/save", { username: acc.username, pin, state: null });
+}
+function queueSave() {
+  if (!account || !tour || tour.finished)
+    return;
+  if (saveTimer !== null)
+    clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    saveRunNow();
+  }, 800);
+}
+async function saveRunNow() {
+  if (!account || !tour || tour.finished)
+    return;
+  const token = runToken;
+  const state = saveTournamentState(tour);
+  const body = { username: account.username, pin: sessionPin, v: APP_VERSION, state };
+  const res = await api("/api/tournament/save", body);
+  if (token !== runToken)
+    return;
+  if (res.ok)
+    savedRun = { v: APP_VERSION, at: Date.now(), state };
+  else
+    savedRun = null;
+}
+function continueTournament() {
+  if (!account)
+    return;
+  const run = savedRun && savedRun.v === APP_VERSION ? savedRun : null;
+  const t = run ? restoreTournamentState(run.state) : null;
+  if (!t || t.finished) {
+    homeMsg = "err:O torneio salvo não pôde ser continuado. Comece um novo.";
+    clearSavedRun();
+    render();
+    return;
+  }
+  stopTimer();
+  if (loadTimer !== null) {
+    clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+  homeMsg = "";
+  tour = t;
+  match = t.match;
+  diary = [];
+  battle = null;
+  sel = null;
+  drag = null;
+  xpGained = 0;
+  coinsGained = 0;
+  levelUp = null;
+  saveState = "idle";
+  ghostLoading = false;
+  view = "recruit";
+  screen = "game";
   render();
   loadGhost();
 }
@@ -2456,6 +2757,7 @@ function render() {
     root.innerHTML = endHtml();
   } else {
     root.innerHTML = recruitHtml();
+    queueSave();
   }
 }
 function stopTimer() {
@@ -2496,8 +2798,10 @@ function startFight() {
   submitTeam();
   const out = tour.resolveHumanFight();
   diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
-  if (out.finished)
+  if (out.finished) {
+    clearSavedRun();
     saveResult();
+  }
   const res = out.result;
   const opp = out.opponent;
   if (!res || !opp) {
@@ -2552,6 +2856,7 @@ function continueAfterBattle() {
   battle = null;
   sel = null;
   if (tour.finished) {
+    clearSavedRun();
     view = "end";
   } else {
     tour.startNextRound();
@@ -2597,6 +2902,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "play":
       play();
+      break;
+    case "continue-run":
+      continueTournament();
       break;
     case "home":
       stopTimer();
@@ -2888,6 +3196,7 @@ async function boot() {
           sessionPin = saved.pin;
           screen = "home";
           render();
+          loadSavedRun();
           return;
         }
       }

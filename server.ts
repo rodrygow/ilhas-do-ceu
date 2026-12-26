@@ -56,7 +56,8 @@ const MAX_TEAMS_PER_ROUND = 80;
 const envPort = Number(process.env.PORT);
 const PORT = Number.isFinite(envPort) && envPort > 0 ? envPort : 4173;
 const HOST = process.env.HOST || "127.0.0.1";
-const MAX_BODY_BYTES = 8192;
+const MAX_BODY_BYTES = 32768;
+const MAX_RUN_CHARS = 24000;
 const GROUP_ROUNDS = 7;
 const MAX_LIVES_ROUNDS = 40;
 
@@ -125,7 +126,7 @@ async function saveAccounts(all: Record<string, StoredAccount>): Promise<void> {
 // Salva uma conta: no banco grava só a linha dela; sem banco reescreve o arquivo.
 async function persistAccount(all: Record<string, StoredAccount>, key: string): Promise<void> {
   if (dbEnabled) await dbSaveAccount(key, all[key]);
-  else await persistAccount(all, key);
+  else await saveAccounts(all);
 }
 
 // Times salvos por rodada: { "3": [ { owner, nickname, avatar, level, round, team, at } ] }.
@@ -574,6 +575,39 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     acc!.lastSeenAt = Date.now();
     await persistAccount(all, key);
     return json(publicAccount(acc!));
+  }
+
+  // Torneio em andamento: salva/limpa e carrega o estado do dono da conta.
+  if (path === "/api/tournament/save" && req.method === "POST") {
+    const state = body.state;
+    if (state === null || state === undefined) {
+      delete acc!.run;
+    } else {
+      if (str(body.v) !== APP_VERSION) {
+        delete acc!.run;
+        acc!.lastSeenAt = Date.now();
+        await persistAccount(all, key);
+        return json({ error: "Versão incompatível. O torneio salvo foi apagado." }, 409);
+      }
+      const encoded = JSON.stringify(state);
+      if (!state || typeof state !== "object" || Array.isArray(state) || encoded.length > MAX_RUN_CHARS) {
+        return json({ error: "Estado do torneio inválido." }, 400);
+      }
+      acc!.run = { v: APP_VERSION, at: Date.now(), state };
+    }
+    acc!.lastSeenAt = Date.now();
+    await persistAccount(all, key);
+    return json({ ok: true });
+  }
+
+  if (path === "/api/tournament/load" && req.method === "POST") {
+    let run = acc!.run ?? null;
+    if (run && (run.v !== APP_VERSION || !run.state || typeof run.state !== "object")) {
+      delete acc!.run;
+      run = null;
+      await persistAccount(all, key);
+    }
+    return json({ run: run ? { v: run.v, at: run.at, state: run.state } : null });
   }
 
   // Partidas assíncronas: salva o time que o jogador levou para a luta.

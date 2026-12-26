@@ -6,8 +6,15 @@ import type { Account } from "./account";
 import type { UnitInst } from "./core";
 import { TEAM_TTL_MS } from "./ghosts";
 
+export interface StoredRun {
+  v: string; // versão do app que salvou o torneio
+  at: number;
+  state: unknown;
+}
+
 export interface StoredAccount extends Account {
   pinHash: string;
+  run?: StoredRun; // torneio em andamento (um por conta)
 }
 
 export interface StoredGhost {

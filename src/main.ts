@@ -50,6 +50,7 @@ import {
 import type { HistoryEntry } from "./account";
 import type { GhostTeam } from "./ghosts";
 import { GROUP_ROUNDS, LIVES, QUALIFY_PER_GROUP, Tournament, type FightOutcome } from "./tournament";
+import { APP_VERSION } from "./version";
 
 const root = document.getElementById("app")!;
 const SESSION_KEY = "ilhas_conta";
@@ -184,7 +185,7 @@ function authHtml(): string {
     <div class="brand big">
       <span class="codename">codinome</span>
       <b>ILHAS DO CÉU</b>
-      <span class="tag">protótipo</span>
+      <span class="tag">protótipo · v${APP_VERSION}</span>
     </div>
     <div class="auth-cols">
       <div class="panel auth-card">
@@ -266,7 +267,7 @@ function brandHtml(): string {
   return `<div class="brand">
     <span class="codename">codinome</span>
     <b>ILHAS DO CÉU</b>
-    <span class="tag">protótipo</span>
+    <span class="tag">protótipo · v${APP_VERSION}</span>
   </div>`;
 }
 
@@ -1275,7 +1276,7 @@ async function saveDeck(): Promise<void> {
 
 function render(): void {
   if (screen === "loading") {
-    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando…</p></div>`;
+    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando… · versão v${APP_VERSION}</p></div>`;
   } else if (screen === "auth") {
     root.innerHTML = authHtml();
   } else if (screen === "home") {

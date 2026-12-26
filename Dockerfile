@@ -1,7 +1,7 @@
 # Imagem para hospedar o jogo em um servico gratis (Render, Railway, Fly.io etc.).
 # O servidor escuta em HOST=0.0.0.0 e na porta PORT (o servico escolhe a porta).
-# As contas ficam em /app/data/accounts.json: monte um disco persistente em /app/data
-# para nao perder as contas quando o servico reiniciar.
+# Com a variavel DATABASE_URL (Postgres, ex.: Neon), contas e times ficam no banco.
+# Sem DATABASE_URL, o servidor usa arquivos JSON em /app/data (perdidos no restart).
 
 FROM oven/bun:latest
 

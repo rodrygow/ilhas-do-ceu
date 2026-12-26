@@ -1347,6 +1347,9 @@ class Tournament {
   }
 }
 
+// src/version.ts
+var APP_VERSION = "1.0.0";
+
 // src/main.ts
 var root = document.getElementById("app");
 var SESSION_KEY = "ilhas_conta";
@@ -1440,7 +1443,7 @@ function authHtml() {
     <div class="brand big">
       <span class="codename">codinome</span>
       <b>ILHAS DO CÉU</b>
-      <span class="tag">protótipo</span>
+      <span class="tag">protótipo · v${APP_VERSION}</span>
     </div>
     <div class="auth-cols">
       <div class="panel auth-card">
@@ -1515,7 +1518,7 @@ function brandHtml() {
   return `<div class="brand">
     <span class="codename">codinome</span>
     <b>ILHAS DO CÉU</b>
-    <span class="tag">protótipo</span>
+    <span class="tag">protótipo · v${APP_VERSION}</span>
   </div>`;
 }
 function homeHtml() {
@@ -2438,7 +2441,7 @@ async function saveDeck() {
 }
 function render() {
   if (screen === "loading") {
-    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando…</p></div>`;
+    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando… · versão v${APP_VERSION}</p></div>`;
   } else if (screen === "auth") {
     root.innerHTML = authHtml();
   } else if (screen === "home") {

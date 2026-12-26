@@ -1,4 +1,5 @@
-// Servidor do protótipo (Bun): serve public/ e guarda as contas em data/accounts.json.
+// Servidor do protótipo (Bun): serve public/ e guarda contas e times no Postgres
+// (DATABASE_URL) ou, sem banco, em data/accounts.json e data/teams.json.
 // Roda local em 127.0.0.1:4173 ou em um servidor (HOST e PORT vindos do ambiente).
 
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -22,7 +23,6 @@ import {
   type TournamentSummary,
 } from "./src/account";
 import { MAX_GHOST_ROUND, TEAM_TTL_DAYS, TEAM_TTL_MS, sanitizeTeam } from "./src/ghosts";
-import type { UnitInst } from "./src/core";
 import { FRAGMENTS_PER_RARITY,
   MAX_DECK_COPIES,
   emptyFragments,
@@ -35,6 +35,17 @@ import { FRAGMENTS_PER_RARITY,
   validateDeck,
 } from "./src/collection";
 import { RARITY_ORDER, UNITS, UNIT_BY_ID } from "./src/core";
+import {
+  dbEnabled,
+  dbLoadAccounts,
+  dbLoadTeams,
+  dbSaveAccount,
+  dbSubmitTeam,
+  initDb,
+  type StoredAccount,
+  type StoredGhost,
+} from "./src/db";
+import { APP_VERSION } from "./src/version";
 
 const PUBLIC = resolve(import.meta.dir, "public");
 const DATA = join(import.meta.dir, "data");
@@ -48,10 +59,6 @@ const HOST = process.env.HOST || "127.0.0.1";
 const MAX_BODY_BYTES = 8192;
 const GROUP_ROUNDS = 7;
 const MAX_LIVES_ROUNDS = 40;
-
-interface StoredAccount extends Account {
-  pinHash: string;
-}
 
 // Chave do painel de administração: usa ADMIN_KEY do ambiente ou cria uma chave
 // aleatória na primeira vez e guarda em data/admin-key.txt (fora de public/).
@@ -92,19 +99,21 @@ function sanitizeSummary(acc: StoredAccount): StoredAccount {
 
 async function loadAccounts(): Promise<Record<string, StoredAccount>> {
   try {
-    const file = Bun.file(ACCOUNTS_FILE);
-    if (await file.exists()) {
-      const data = await file.json();
-      if (data && typeof data === "object") {
-        const out: Record<string, StoredAccount> = {};
-        for (const [k, v] of Object.entries(data as Record<string, StoredAccount>)) {
-          if (v && typeof v === "object") out[k] = sanitizeSummary(v);
-        }
-        return out;
+    let data: unknown = null;
+    if (dbEnabled) data = await dbLoadAccounts();
+    else {
+      const file = Bun.file(ACCOUNTS_FILE);
+      if (await file.exists()) data = await file.json();
+    }
+    if (data && typeof data === "object") {
+      const out: Record<string, StoredAccount> = {};
+      for (const [k, v] of Object.entries(data as Record<string, StoredAccount>)) {
+        if (v && typeof v === "object") out[k] = sanitizeSummary(v);
       }
+      return out;
     }
   } catch {
-    // arquivo ausente ou corrompido: começa vazio
+    // banco/arquivo ausente ou com erro: começa vazio
   }
   return {};
 }
@@ -113,54 +122,56 @@ async function saveAccounts(all: Record<string, StoredAccount>): Promise<void> {
   await Bun.write(ACCOUNTS_FILE, JSON.stringify(all, null, 2));
 }
 
+// Salva uma conta: no banco grava só a linha dela; sem banco reescreve o arquivo.
+async function persistAccount(all: Record<string, StoredAccount>, key: string): Promise<void> {
+  if (dbEnabled) await dbSaveAccount(key, all[key]);
+  else await persistAccount(all, key);
+}
+
 // Times salvos por rodada: { "3": [ { owner, nickname, avatar, level, round, team, at } ] }.
-interface StoredGhost {
-  owner: string; // usuário em minúsculas (dono do time)
-  nickname: string;
-  avatar: string;
-  level: number;
-  round: number;
-  team: UnitInst[];
-  at: number;
+function sanitizeGhost(raw: unknown): StoredGhost | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const team = sanitizeTeam(o.team);
+  if (team.length === 0 || typeof o.owner !== "string") return null;
+  // times vencidos (mais de TEAM_TTL_DAYS dias) são descartados
+  const at = typeof o.at === "number" ? o.at : 0;
+  if (at <= 0 || Date.now() - at > TEAM_TTL_MS) return null;
+  return {
+    owner: o.owner,
+    nickname: str(o.nickname) || "Jogador",
+    avatar: validAvatar(str(o.avatar)) ? str(o.avatar) : AVATARS[0],
+    level: clampInt(o.level, 1, 99),
+    round: clampInt(o.round, 1, MAX_GHOST_ROUND),
+    team,
+    at,
+  };
 }
 
 async function loadTeams(): Promise<Record<string, StoredGhost[]>> {
+  let data: unknown = null;
   try {
-    const file = Bun.file(TEAMS_FILE);
-    if (await file.exists()) {
-      const data = await file.json();
-      if (data && typeof data === "object") {
-        const out: Record<string, StoredGhost[]> = {};
-        for (const [k, list] of Object.entries(data as Record<string, unknown>)) {
-          if (!Array.isArray(list)) continue;
-          const clean: StoredGhost[] = [];
-          for (const g of list) {
-            if (!g || typeof g !== "object") continue;
-            const o = g as Record<string, unknown>;
-            const team = sanitizeTeam(o.team);
-            if (team.length === 0 || typeof o.owner !== "string") continue;
-            // times vencidos (mais de TEAM_TTL_DAYS dias) são descartados
-            const at = typeof o.at === "number" ? o.at : 0;
-            if (at <= 0 || Date.now() - at > TEAM_TTL_MS) continue;
-            clean.push({
-              owner: o.owner,
-              nickname: str(o.nickname) || "Jogador",
-              avatar: validAvatar(str(o.avatar)) ? str(o.avatar) : AVATARS[0],
-              level: clampInt(o.level, 1, 99),
-              round: clampInt(o.round, 1, MAX_GHOST_ROUND),
-              team,
-              at,
-            });
-          }
-          if (clean.length > 0) out[k] = clean;
-        }
-        return out;
-      }
+    if (dbEnabled) data = await dbLoadTeams();
+    else {
+      const file = Bun.file(TEAMS_FILE);
+      if (await file.exists()) data = await file.json();
     }
   } catch {
-    // arquivo ausente ou corrompido: começa vazio
+    // banco/arquivo ausente ou com erro: começa vazio
+    data = null;
   }
-  return {};
+  const out: Record<string, StoredGhost[]> = {};
+  if (!data || typeof data !== "object") return out;
+  for (const [k, list] of Object.entries(data as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    const clean: StoredGhost[] = [];
+    for (const g of list) {
+      const ghost = sanitizeGhost(g);
+      if (ghost) clean.push(ghost);
+    }
+    if (clean.length > 0) out[k] = clean;
+  }
+  return out;
 }
 
 async function saveTeams(all: Record<string, StoredGhost[]>): Promise<void> {
@@ -367,6 +378,7 @@ function adminStats(all: Record<string, StoredAccount>, ghosts: Record<string, S
   }
   return {
     generatedAt: now,
+    version: APP_VERSION,
     totals,
     fragments,
     cardsByRarity,
@@ -458,7 +470,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       pinHash: await Bun.password.hash(pin),
     };
     all[key] = acc;
-    await saveAccounts(all);
+    await persistAccount(all, key);
     return json(publicAccount(acc), 201);
   }
 
@@ -474,7 +486,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     }
     clearFailures(blockKey);
     acc!.lastSeenAt = Date.now();
-    await saveAccounts(all);
+    await persistAccount(all, key);
     return json(publicAccount(acc!));
   }
 
@@ -498,7 +510,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     acc!.nickname = nickname;
     acc!.avatar = avatar;
     acc!.lastSeenAt = Date.now();
-    await saveAccounts(all);
+    await persistAccount(all, key);
     return json(publicAccount(acc!));
   }
 
@@ -522,7 +534,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     acc!.history = [entry, ...(acc!.history ?? [])].slice(0, MAX_HISTORY);
     acc!.lastResultAt = now;
     acc!.lastSeenAt = now;
-    await saveAccounts(all);
+    await persistAccount(all, key);
     return json({ account: publicAccount(acc!), result: entry });
   }
 
@@ -549,7 +561,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       return amount;
     });
     acc!.lastSeenAt = Date.now();
-    await saveAccounts(all);
+    await persistAccount(all, key);
     return json({ account: publicAccount(acc!), cards, isNew, fragmentsGained });
   }
 
@@ -560,7 +572,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     if (err) return json({ error: err }, 400);
     acc!.deck = (deck as string[]).slice();
     acc!.lastSeenAt = Date.now();
-    await saveAccounts(all);
+    await persistAccount(all, key);
     return json(publicAccount(acc!));
   }
 
@@ -570,9 +582,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     const team = sanitizeTeam(body.team);
     if (team.length === 0) return json({ error: "Time vazio ou inválido." }, 400);
     const round = clampInt(body.round, 1, MAX_GHOST_ROUND);
-    const ghosts = await loadTeams();
-    const list = (ghosts[String(round)] ?? []).filter((g) => g.owner !== key);
-    list.unshift({
+    const ghost: StoredGhost = {
       owner: key,
       nickname: acc!.nickname,
       avatar: acc!.avatar,
@@ -580,7 +590,14 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       round,
       team,
       at: Date.now(),
-    });
+    };
+    if (dbEnabled) {
+      const saved = await dbSubmitTeam(ghost, MAX_TEAMS_PER_ROUND);
+      return json({ ok: true, saved });
+    }
+    const ghosts = await loadTeams();
+    const list = (ghosts[String(round)] ?? []).filter((g) => g.owner !== key);
+    list.unshift(ghost);
     ghosts[String(round)] = list.slice(0, MAX_TEAMS_PER_ROUND);
     await saveTeams(ghosts);
     return json({ ok: true, saved: ghosts[String(round)].length });
@@ -624,8 +641,16 @@ function securityHeaders(res: Response): Response {
   return res;
 }
 
-// Ao iniciar, reescreve data/teams.json sem os times vencidos.
-{
+// Ao iniciar: prepara o banco (se houver) e limpa os times vencidos.
+if (dbEnabled) {
+  try {
+    await initDb();
+    await loadTeams(); // apaga os times vencidos no banco
+    console.log("Banco de dados conectado (DATABASE_URL).");
+  } catch (err) {
+    console.error("Falha ao preparar o banco de dados:", err);
+  }
+} else {
   const ghosts = await loadTeams();
   await saveTeams(ghosts);
 }
@@ -670,6 +695,7 @@ const server = Bun.serve({
   },
 });
 
+console.log(`Versao ${APP_VERSION} | dados: ${dbEnabled ? "Postgres (DATABASE_URL)" : "arquivos em data/"}`);
 console.log(`Prototipo em http://${HOST}:${PORT}`);
 console.log(`Painel de administracao: http://${HOST}:${PORT}/admin`);
 if (!process.env.ADMIN_KEY) console.log(`Chave de administracao (data/admin-key.txt): ${ADMIN_KEY}`);

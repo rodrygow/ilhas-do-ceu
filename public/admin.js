@@ -166,7 +166,7 @@
       });
     });
     root.innerHTML =
-      '<div class="adm-top"><div><h1>Painel de administração</h1><p class="muted">Atualizado em ' + esc(fmtDate(stats.generatedAt)) + '</p></div>' +
+      '<div class="adm-top"><div><h1>Painel de administração</h1><p class="muted">Atualizado em ' + esc(fmtDate(stats.generatedAt)) + ' · versão v' + esc(stats.version || "?") + '</p></div>' +
       '<div class="actions"><button class="btn" id="adm-refresh"' + (busy ? " disabled" : "") + ">🔄 Atualizar</button>" +
       '<button class="btn" id="adm-out">Sair</button></div></div>' +
       '<h2>Resumo</h2><div class="adm-cards">' +

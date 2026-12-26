@@ -15,4 +15,7 @@ services:
       # A senha do painel /admin. Defina o valor no Render (nao fica no repositorio).
       - key: ADMIN_KEY
         sync: false
+      # Banco Postgres gratuito (Neon): cole aqui a connection string do projeto.
+      - key: DATABASE_URL
+        sync: false
       # A porta vem do proprio Render pela variavel PORT.

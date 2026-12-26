@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Painel de administração — Ilhas do Céu</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+      .adm-wrap { max-width: 1180px; margin: 0 auto; padding: 18px; }
+      .adm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+      .adm-card { background: #0f1730; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+      .adm-card b { font-size: 22px; display: block; }
+      .adm-card span { color: var(--muted); font-size: 12px; }
+      .adm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+      .adm-table-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+      .adm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      .adm-table th, .adm-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+      .adm-table th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: #111a36; }
+      .adm-key-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+      .adm-key-row .field { flex: 1 1 260px; margin: 0; }
+      .adm-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+      .adm-real { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 999px; background: rgba(87, 214, 196, 0.16); color: #b9f3ea; border: 1px solid var(--teal); }
+      .adm-rounds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+      .adm-round-chip { background: #0f1730; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+      .adm-table-wrap::-webkit-scrollbar { height: 6px; width: 6px; }
+      .adm-table-wrap::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+      @media (max-width: 640px) {
+        .adm-wrap { padding: 10px; }
+        .adm-wrap h1 { font-size: 22px; }
+        .adm-wrap h2 { font-size: 16px; }
+        .adm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .adm-card b { font-size: 18px; }
+        .adm-grid { grid-template-columns: 1fr; }
+        .adm-table { font-size: 11px; }
+        .adm-table th, .adm-table td { padding: 4px 5px; white-space: normal; }
+        .adm-table th { white-space: nowrap; }
+        .adm-table td:first-child { white-space: nowrap; }
+        .adm-table-wrap { max-height: 360px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="admin" class="adm-wrap"></div>
+    <script src="admin.js"></script>
+  </body>
+</html>

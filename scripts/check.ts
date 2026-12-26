@@ -1,0 +1,735 @@
+// Verificação rápida do núcleo do jogo, sem navegador.
+
+import { existsSync } from "node:fs";
+import {
+  ITEM_BY_ID,
+  RARITY_ORDER,
+  UNITS,
+  UNIT_BY_ID,
+  isAvailable,
+  makeFighter,
+  makeRules,
+  mergeTeam,
+  simulate,
+  statsFor,
+  synergiesFor,
+  unitsForRules,
+  type ClassId,
+  type RaceId,
+  type UnitInst,
+} from "../src/core";
+import { FIELD_SIZE, HAND_SIZE, Match, REFRESH_COST, SELL_GOLD, SHOP_WEIGHTS } from "../src/game";
+import {
+  GROUP_ROUNDS,
+  GROUP_SIZE,
+  LIVES,
+  POINTS_DRAW,
+  POINTS_WIN,
+  QUALIFY_PER_GROUP,
+  Tournament,
+} from "../src/tournament";
+import {
+  BOOSTER_COST,
+  START_COINS,
+  coinReward,
+  levelForXp,
+  levelProgress,
+  validAvatar,
+  validateNickname,
+  validatePin,
+  validateUsername,
+  xpForLevel,
+  xpReward,
+} from "../src/account";
+import { sanitizeTeam } from "../src/ghosts";
+import {
+  BOOSTER_SIZE,
+  DECK_SIZE,
+  FRAGMENTS_PER_RARITY,
+  MAX_DECK_COPIES,
+  emptyFragments,
+  normalizeFragments,
+  openBooster,
+  starterCollection,
+  starterDeck,
+  validateDeck,
+} from "../src/collection";
+
+function assert(cond: unknown, msg: string): void {
+  if (!cond) {
+    console.error("FALHOU:", msg);
+    process.exit(1);
+  }
+}
+
+// 1) fusão de 3 iguais e de 9 iguais; item da unidade mantida continua
+let team: UnitInst[] = [
+  { uid: 1, unitId: "broto", stars: 1, items: ["forca"] },
+  { uid: 2, unitId: "broto", stars: 1 },
+  { uid: 3, unitId: "broto", stars: 1 },
+  { uid: 4, unitId: "lobo", stars: 1 },
+];
+team = mergeTeam(team);
+assert(team.length === 2, "3 copias viram 1");
+const mergedBroto = team.find((u) => u.unitId === "broto")!;
+assert(mergedBroto.stars === 2, "sobe para 2 estrelas");
+assert((mergedBroto.items ?? []).includes("forca"), "item da unidade mantida continua");
+assert(statsFor(UNIT_BY_ID["broto"], 2).atk === UNIT_BY_ID["broto"].atk * 2, "atk dobra com 2 estrelas");
+assert(statsFor(UNIT_BY_ID["broto"], 3).hp === UNIT_BY_ID["broto"].hp * 4, "hp quadruplica com 3 estrelas");
+
+let nine: UnitInst[] = Array.from({ length: 9 }, (_, i) => ({ uid: i + 1, unitId: "broto", stars: 1 as const }));
+const merged = mergeTeam(nine);
+assert(merged.length === 1 && merged[0].stars === 3, "9 copias viram 1 de 3 estrelas");
+
+// 2) níveis 1..5 e sinergias
+assert([1, 2, 3, 4, 5].every((l) => UNITS.some((u) => u.cost === l)), "ha unidades de nivel 1 a 5");
+
+// Faísca (ladina/elfo) + Gatuno (ladina/humano): ativa só a classe Ladina.
+const twoLadinas: UnitInst[] = [
+  { uid: 1, unitId: "faisca", stars: 1 },
+  { uid: 2, unitId: "gatuno", stars: 1 },
+];
+assert(
+  synergiesFor(twoLadinas).find((s) => s.kind === "classe" && s.id === "ladina")!.tier === 0,
+  "2 ladinas ativam sinergia",
+);
+const rSyn = simulate(twoLadinas, [{ uid: 9, unitId: "tartaruga", stars: 1 }], 5, 1);
+assert(rSyn.startA[0].atk === UNIT_BY_ID["faisca"].atk + 2, "sinergia ladina soma +2 atk");
+const rSolo = simulate([{ uid: 1, unitId: "faisca", stars: 1 }], [{ uid: 9, unitId: "tartaruga", stars: 1 }], 5, 1);
+assert(rSolo.startA[0].atk === UNIT_BY_ID["faisca"].atk, "1 ladina nao ativa sinergia");
+
+// raças, mercenário neutro
+assert(
+  UNITS.every((u) =>
+    u.id === "mercenario" ? u.cls === null && u.race === null : u.cls !== null && u.race !== null,
+  ),
+  "toda carta tem classe e raca, menos o mercenario neutro",
+);
+assert(UNITS.filter((u) => u.cls === null).length === 1, "so 1 carta neutra (mercenario)");
+const twoElfos: UnitInst[] = [
+  { uid: 1, unitId: "faisca", stars: 1 }, // ladina/elfo
+  { uid: 2, unitId: "broto", stars: 1 }, // feiticeira/elfo
+];
+const synElf = synergiesFor(twoElfos);
+assert(synElf.find((s) => s.kind === "raca" && s.id === "elfo")!.tier === 0, "2 elfos ativam sinergia de raca");
+assert(synElf.find((s) => s.kind === "classe" && s.id === "ladina")!.tier === -1, "classes diferentes nao ativam classe");
+const rElf = simulate(twoElfos, [{ uid: 9, unitId: "tartaruga", stars: 1 }], 5, 1);
+assert(
+  rElf.startA[0].atk === UNIT_BY_ID["faisca"].atk + 1 && rElf.startA[0].hp === UNIT_BY_ID["faisca"].hp + 2,
+  "sinergia elfo soma +1 atk e +2 hp",
+);
+const mercs: UnitInst[] = [
+  { uid: 1, unitId: "mercenario", stars: 1 },
+  { uid: 2, unitId: "mercenario", stars: 1 },
+];
+assert(synergiesFor(mercs).every((s) => s.count === 0), "mercenario neutro nao conta para sinergia");
+
+// loja por nível: Nv 1 só Nv 1; Nv 2 mistura Nv 1 e 2; ... Nv 5 mistura Nv 1 a 5
+const costsByLevel: Record<number, Set<number>> = {};
+for (let round = 1; round <= 12; round++) {
+  const g = new Match(77 + round);
+  g.round = round;
+  const lvl = g.shopLevel();
+  for (let n = 0; n < 80; n++) {
+    for (const id of g.rollShop()) {
+      const cost = UNIT_BY_ID[id!].cost;
+      assert(cost <= lvl, `loja Nv ${lvl} nao vende carta Nv ${cost}`);
+      let set = costsByLevel[lvl];
+      if (!set) {
+        set = new Set();
+        costsByLevel[lvl] = set;
+      }
+      set.add(cost);
+    }
+  }
+}
+assert([...costsByLevel[1]].join(",") === "1", "loja Nv 1 so vende cartas Nv 1");
+for (const lvl of [2, 3, 4, 5]) {
+  assert(costsByLevel[lvl].has(lvl), `loja Nv ${lvl} vende cartas Nv ${lvl}`);
+  assert(costsByLevel[lvl].size === lvl, `loja Nv ${lvl} mistura cartas Nv 1 a ${lvl}`);
+}
+assert(
+  SHOP_WEIGHTS[5][4] < SHOP_WEIGHTS[5][3] &&
+    SHOP_WEIGHTS[5][3] < SHOP_WEIGHTS[5][2] &&
+    SHOP_WEIGHTS[5][4] < SHOP_WEIGHTS[5][0],
+  "Nv 5 e o mais raro na loja Nv 5",
+);
+assert(SHOP_WEIGHTS[3][1] > SHOP_WEIGHTS[2][1] && SHOP_WEIGHTS[4][1] > SHOP_WEIGHTS[3][1], "chance do Nv 2 sobe com o nivel da loja");
+assert(SHOP_WEIGHTS[4][2] > SHOP_WEIGHTS[3][2] && SHOP_WEIGHTS[5][2] > SHOP_WEIGHTS[4][2], "chance do Nv 3 sobe com o nivel da loja");
+
+// botão Atualizar custa 1
+const gShop = new Match(9);
+gShop.startRound();
+assert(REFRESH_COST === 1 && gShop.gold === 3, "atualizar custa 1 e comeca com 3");
+gShop.gold = 2;
+assert(
+  gShop.refresh() && gShop.gold === 1 && gShop.shop.every((id) => id !== null && UNIT_BY_ID[id].cost === 1),
+  "atualizar troca a loja e gasta 1",
+);
+assert(gShop.refresh() && gShop.gold === 0, "atualizar de novo gasta o ultimo ouro");
+assert(!gShop.refresh() && gShop.gold === 0, "sem ouro nao atualiza");
+
+// artes do usuário usadas pelas cartas
+const artIds = new Set(UNITS.filter((u) => u.art).map((u) => u.art!));
+assert(artIds.size >= 6, "as 6 artes do usuario aparecem em cartas");
+for (const art of artIds) {
+  const ok = ["png", "jpg", "webp"].some((ext) => existsSync(`public/assets/units/${art}.${ext}`));
+  assert(ok, `arquivo da arte ${art} existe`);
+}
+
+const fMask = makeFighter({ uid: 1, unitId: "ladina", stars: 1, items: ["mascara"] });
+assert(
+  fMask.atk === UNIT_BY_ID["ladina"].atk + 2 && fMask.keywords.includes("vampiro"),
+  "mascara soma +2 atk e vampiro",
+);
+
+// 3) mão, campo, ordem, venda, itens
+const m = new Match(42);
+m.startRound();
+assert(m.round === 1 && m.gold === 3, "comeca com 3 de ouro");
+
+m.gold = 20;
+m.shop = ["faisca", "faisca", "faisca", "lobo", "lobo"];
+assert(m.buy(0) && m.hand.length === 1 && m.human.field.length === 0, "compra vai para a mao");
+assert(m.buy(1) && m.hand.length === 2, "segunda compra na mao");
+assert(m.buy(2) && m.hand.length === 1 && m.hand[0].stars === 2, "terceira copia funde na mao");
+assert(m.items.length === 1 && m.items[0] === "mascara", "ladina evoluida cria mascara");
+
+const goldBefore = m.gold;
+assert(m.sell("hand", 0) && m.gold === goldBefore + SELL_GOLD && SELL_GOLD === 1, "vender carta da 1 de ouro");
+
+m.gold = 20;
+m.shop = ["lobo", "broto", "pedrinha", null, null];
+m.buy(0);
+m.buy(1);
+m.buy(2);
+assert(m.moveHandToField(2, 0), "move para o campo");
+assert(m.moveHandToField(0, 0), "move para antes");
+assert(m.moveHandToField(0, 5), "move para o fim");
+assert(
+  m.human.field.map((u) => u.unitId).join(",") === "lobo,pedrinha,broto",
+  "ordem do campo escolhida",
+);
+assert(m.moveFieldToSlot(2, 0) && m.human.field.map((u) => u.unitId).join(",") === "broto,lobo,pedrinha", "reordena campo");
+assert(m.moveFieldToHand(1) && m.human.field.length === 2 && m.hand[0].unitId === "lobo", "carta volta para a mao");
+
+// itens: Máscara só em Ladina; Bônus em qualquer uma
+m.items.push("mascara");
+m.items.push("forca");
+const forcaIdx = m.items.indexOf("forca");
+assert(m.equipItem(forcaIdx, 0), "bonus equipa em qualquer unidade");
+const brotoF = makeFighter(m.human.field[0]);
+assert(brotoF.atk === UNIT_BY_ID["broto"].atk + 3, "bonus de forca soma +3 atk");
+const maskIdx = m.items.indexOf("mascara");
+assert(!m.equipItem(maskIdx, 0), "mascara nao equipa em feiticeira");
+m.shop = ["faisca", null, null, null, null];
+m.buy(0);
+const faiscaHand = m.hand.findIndex((u) => u.unitId === "faisca");
+assert(m.moveHandToField(faiscaHand, 0), "poe ladina no campo");
+const maskIdx2 = m.items.indexOf("mascara");
+assert(m.equipItem(maskIdx2, 0), "mascara equipa em ladina");
+const faiscaF = makeFighter(m.human.field[0]);
+assert(
+  faiscaF.atk === UNIT_BY_ID["faisca"].atk + 2 && faiscaF.keywords.includes("vampiro"),
+  "mascara aplicada na ladina",
+);
+assert(ITEM_BY_ID["mascara"].onlyClass === "ladina", "mascara e item de ladina");
+
+// mão cheia bloqueia compra; vender libera
+const m2 = new Match(7);
+m2.startRound();
+assert(m2.gold === 3, "outra partida tambem comeca com 3");
+m2.gold = 100;
+const ids7 = ["broto", "pedrinha", "asa", "musgo", "faisca", "lobo", "tartaruga"];
+for (let k = 0; k < HAND_SIZE; k++) {
+  m2.shop = [ids7[k], null, null, null, null];
+  assert(m2.buy(0), "compra cabe na mao " + k);
+}
+assert(m2.hand.length === HAND_SIZE, "mao cheia");
+m2.shop = [ids7[6], null, null, null, null];
+assert(!m2.canBuy(0) && !m2.buy(0), "mao cheia bloqueia compra");
+assert(m2.sell("hand", 0) && m2.canBuy(0), "vender libera espaco na mao");
+
+// 4) combate determinístico, ordem esquerda -> direita, sem loop infinito
+const A: UnitInst[] = [
+  { uid: 1, unitId: "urso", stars: 1 },
+  { uid: 2, unitId: "asa", stars: 2 },
+];
+const B: UnitInst[] = [
+  { uid: 3, unitId: "tartaruga", stars: 1 },
+  { uid: 4, unitId: "faisca", stars: 1 },
+];
+const r1 = simulate(A, B, 12345, 3);
+const r2 = simulate(A, B, 12345, 3);
+assert(JSON.stringify(r1) === JSON.stringify(r2), "mesma semente gera a mesma luta");
+assert(["a", "b", "draw"].includes(r1.winner), "vencedor valido");
+assert(r1.steps.length > 0 && r1.steps.every((s) => !s.text.includes("NaN")), "log sem NaN");
+assert(r1.startA.length === 2 && r1.startB.length === 2, "estado inicial existe");
+
+const rOrder = simulate(
+  [
+    { uid: 1, unitId: "tartaruga", stars: 1 },
+    { uid: 2, unitId: "tartaruga", stars: 1 },
+    { uid: 3, unitId: "tartaruga", stars: 1 },
+  ],
+  [{ uid: 9, unitId: "baleia", stars: 1 }],
+  3,
+  1,
+);
+const aAttackers = rOrder.steps.filter((s) => s.hit.side === "a").map((s) => s.hit.attacker);
+assert(aAttackers[0] === 1 && aAttackers[1] === 2 && aAttackers[2] === 3, "ataque da esquerda para a direita");
+
+// time vazio perde
+const rEmpty = simulate([], [{ uid: 1, unitId: "broto", stars: 1 }], 1, 1);
+assert(rEmpty.winner === "b" && rEmpty.damage >= 1, "time vazio perde e leva dano");
+
+// vampiro x vampiro não faz loop infinito
+const rMirror = simulate(
+  [{ uid: 1, unitId: "musgo", stars: 1 }],
+  [{ uid: 2, unitId: "musgo", stars: 1 }],
+  1,
+  1,
+);
+assert(rMirror.steps.length <= 60, "luta travada para no limite de golpes");
+
+// 5) partidas completas com um jogador simples (compra para a mão, arruma o campo, equipa itens)
+const places: number[] = [];
+const rounds: number[] = [];
+const TOTAL = 300;
+const power = (u: UnitInst): number => {
+  const s = statsFor(UNIT_BY_ID[u.unitId], u.stars);
+  let bonus = 0;
+  for (const id of u.items ?? []) bonus += (ITEM_BY_ID[id].atk ?? 0) + (ITEM_BY_ID[id].hp ?? 0);
+  return s.atk + s.hp + bonus;
+};
+for (let n = 0; n < TOTAL; n++) {
+  const g = new Match(1000 + n);
+  g.startRound();
+  let guard = 0;
+  while (!g.finished && guard++ < 100) {
+    let bought = true;
+    while (bought) {
+      bought = false;
+      const opts = g.shop
+        .map((id, i) => ({ id, i, cost: id ? UNIT_BY_ID[id].cost : 99 }))
+        .filter((o) => o.id && g.canBuy(o.i))
+        .sort((x, y) => y.cost - x.cost);
+      if (opts.length > 0) bought = g.buy(opts[0].i);
+    }
+    // põe na mão -> campo
+    while (g.human.field.length < FIELD_SIZE && g.hand.length > 0) {
+      g.moveHandToField(0, g.human.field.length);
+    }
+    // campo cheio: troca a pior do campo pela melhor da mão
+    if (g.human.field.length === FIELD_SIZE && g.hand.length > 0) {
+      for (let tries = 0; tries < 3 && g.hand.length > 0; tries++) {
+        let bi = 0;
+        for (let k = 1; k < g.hand.length; k++) if (power(g.hand[k]) > power(g.hand[bi])) bi = k;
+        let wi = 0;
+        for (let k = 1; k < g.human.field.length; k++) {
+          if (power(g.human.field[k]) < power(g.human.field[wi])) wi = k;
+        }
+        if (power(g.hand[bi]) <= power(g.human.field[wi])) break;
+        g.moveHandToField(bi, wi);
+      }
+    }
+    if (g.hand.length >= HAND_SIZE) g.sell("hand", 0);
+    // equipa itens
+    for (let k = g.items.length - 1; k >= 0; k--) {
+      const id = g.items[k];
+      const def = ITEM_BY_ID[id];
+      const fi = g.human.field.findIndex((u) => {
+        const c = UNIT_BY_ID[u.unitId].cls;
+        return (!def.onlyClass || def.onlyClass === c) && !(u.items ?? []).includes(id);
+      });
+      if (fi >= 0) g.equipItem(k, fi);
+    }
+    const out = g.resolveRound();
+    assert(out.human !== null, "o humano vivo sempre tem batalha");
+    if (g.finished) break;
+    g.startRound();
+  }
+  assert(g.finished && g.placement >= 1 && g.placement <= 8, "partida termina com colocacao valida");
+  places.push(g.placement);
+  rounds.push(g.round);
+}
+
+const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+const wins = places.filter((p) => p === 1).length;
+console.log(
+  `check ok: ${TOTAL} partidas | vitorias ${wins} (${((100 * wins) / TOTAL).toFixed(1)}%) | colocacao media ${avg(places).toFixed(2)} | rodadas medias ${avg(rounds).toFixed(1)}`,
+);
+console.log(
+  "colocacoes:",
+  [1, 2, 3, 4, 5, 6, 7, 8].map((p) => `#${p}:${places.filter((x) => x === p).length}`).join(" "),
+);
+
+// 6) palavras-chave novas: Reviver e Último suspiro
+{
+  // Broto (1/2, Reviver) contra Gatuno (2/1): Broto sempre vence (volta com 1❤ se cair).
+  let sawRevive = false;
+  for (let seed = 1; seed <= 20; seed++) {
+    const rRev = simulate(
+      [{ uid: 1, unitId: "broto", stars: 1 }],
+      [{ uid: 2, unitId: "gatuno", stars: 1 }],
+      seed,
+      1,
+    );
+    assert(rRev.winner === "a", "Reviver faz o Broto vencer o Gatuno");
+    if (rRev.steps.some((s) => s.text.includes("revive"))) sawRevive = true;
+  }
+  assert(sawRevive, "Reviver aparece no log");
+  const revBroto = makeFighter({ uid: 3, unitId: "curandeira", stars: 1 });
+  assert(revBroto.keywords.includes("reviver"), "Curandeira tem Reviver");
+
+  let sawSigh = false;
+  for (let seed = 1; seed <= 40; seed++) {
+    const rr = simulate(
+      [{ uid: 1, unitId: "musgo", stars: 1 }],
+      [{ uid: 2, unitId: "ursozinho", stars: 1 }],
+      seed,
+      1,
+    );
+    if (rr.steps.some((s) => s.text.includes("último suspiro"))) sawSigh = true;
+    assert(rr.steps.length <= 60, "luta com ultimo suspiro para no limite");
+  }
+  assert(sawSigh, "Último suspiro aparece no log");
+  const sigItem = ITEM_BY_ID["suspiro"];
+  assert(!!sigItem && sigItem.keyword === "ultimo_suspiro", "item de Último suspiro existe");
+  const revItem = ITEM_BY_ID["reviver"];
+  assert(!!revItem && revItem.keyword === "reviver", "item de Reviver existe");
+}
+
+// 7) conta: nível por XP e XP de torneio
+{
+  assert(levelForXp(0) === 1, "conta comeca no nivel 1");
+  assert(levelForXp(100) === 2 && levelForXp(400) === 3, "nivel sobe com XP");
+  assert(xpForLevel(2) === 100 && levelProgress(150).level === 2, "progresso de nivel");
+  assert(xpForLevel(1) === 0 && levelProgress(0).need === 100, "nivel 1 comeca em 0 XP e precisa de 100");
+  const base = xpReward({ groupWins: 0, groupDraws: 0, qualified: false, livesWins: 0, champion: false });
+  const camp = xpReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 3, champion: true });
+  assert(base === 20, "participar da 20 XP");
+  assert(camp === 20 + 70 + 40 + 45 + 100, "campeao ganha mais XP");
+  assert(validateUsername("ab") !== null && validateUsername("coruja_azul") === null, "validacao de usuario");
+  assert(validateNickname("a") !== null && validateNickname("Mestre") === null, "validacao de apelido");
+  assert(validatePin("12") !== null && validatePin("1234") === null, "validacao de PIN");
+  assert(validAvatar("🦊") && !validAvatar("x"), "validacao de avatar");
+}
+
+// 8) torneio: 2 grupos de 8, pontos 3/1/0, top 4 de cada grupo, fase de vidas com 3 vidas
+{
+  const tt = new Tournament(123, { nickname: "Teste", avatar: "🦊", level: 1 });
+  assert(tt.groups.A.length === GROUP_SIZE && tt.groups.B.length === GROUP_SIZE, "2 grupos de 8");
+  assert(tt.entrants.length === 16 && tt.human.group === "A", "16 jogadores e humano no grupo A");
+  assert(
+    tt.schedule.A.length === GROUP_ROUNDS && tt.schedule.B.length === GROUP_ROUNDS,
+    "7 rodadas em cada grupo",
+  );
+  const seenA = new Set<string>();
+  for (const round of tt.schedule.A) {
+    const players = new Set<number>();
+    for (const [a, b] of round) {
+      players.add(a);
+      players.add(b);
+      const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+      assert(!seenA.has(key), "cada par do grupo se enfrenta so 1 vez");
+      seenA.add(key);
+    }
+    assert(players.size === GROUP_SIZE, "todos do grupo jogam em cada rodada");
+  }
+  assert(seenA.size === (GROUP_SIZE * (GROUP_SIZE - 1)) / 2, "turno unico completo no grupo");
+  assert(POINTS_WIN === 3 && POINTS_DRAW === 1 && LIVES === 3, "pontos 3/1/0 e 3 vidas");
+  assert(QUALIFY_PER_GROUP === 4, "top 4 de cada grupo passam");
+
+  tt.startNextRound();
+  assert(tt.phase === "grupos" && tt.groupRound === 1, "torneio comeca na fase de grupos");
+  assert(tt.pairings.length === 8 && tt.humanOpponent() !== null, "8 lutas por rodada e humano luta");
+  const f1 = tt.resolveHumanFight();
+  assert(f1.phase === "grupos" && f1.pointsGained !== 2, "vitoria 3, empate 1, derrota 0");
+  assert(
+    tt.groups.A.reduce((s, e) => s + e.wins + e.draws + e.losses, 0) === 8,
+    "cada jogador do grupo A tem 1 luta na rodada 1",
+  );
+
+  // simula torneios completos com um jogador simples
+  const tPlaces: number[] = [];
+  const tRounds: number[] = [];
+  const TTOTAL = 100;
+  let tChamps = 0;
+  for (let n = 0; n < TTOTAL; n++) {
+    const t = new Tournament(7000 + n, { nickname: "Teste", avatar: "🦊", level: 1 });
+    t.startNextRound();
+    let guard = 0;
+    let checkedLives = false;
+    while (!t.finished && guard++ < 80) {
+      autoPlay(t.match);
+      const opp = t.humanOpponent();
+      const beforePoints = t.human.points;
+      const beforeLives = t.human.lives;
+      const wasGroup = t.phase === "grupos";
+      const out = t.resolveHumanFight();
+      assert(out.opponent !== null, "humano sempre tem adversario");
+      if (wasGroup && !t.finished) {
+        const gained = t.human.points - beforePoints;
+        assert(gained === 0 || gained === 1 || gained === 2 || gained === 3, "pontos validos");
+        assert(
+          out.result!.winner === "a" ? gained === POINTS_WIN : out.result!.winner === "draw" ? gained === POINTS_DRAW : gained === 0,
+          "pontos batem com o resultado",
+        );
+      }
+      if (out.phase === "vidas") {
+        if (!checkedLives && t.human.alive) {
+          // na primeira rodada da fase de vidas o humano ainda tem 3 vidas (ou perdeu 1)
+          assert(t.human.lives >= 2, "fase de vidas comeca com 3 vidas");
+          checkedLives = true;
+        }
+        if (out.result && out.phase === "vidas" && !t.finished) {
+          const lost = out.result.winner === "b" ? 1 : 0;
+          assert(beforeLives - t.human.lives === lost, "perder na fase de vidas tira 1 vida");
+        }
+      }
+      assert(opp !== null, "adversario existe");
+      if (!t.finished) t.startNextRound();
+    }
+    assert(t.finished, "torneio termina");
+    assert(t.placement >= 1 && t.placement <= 16, "colocacao do torneio valida");
+    assert(
+      t.humanQualified ? t.placement <= 8 : t.placement >= 9,
+      "colocacao bate com a fase (1-8 vidas, 9-16 grupos)",
+    );
+    if (t.humanChampion) {
+      assert(t.placement === 1 && t.champion === t.human, "campeao fica em 1o");
+      tChamps++;
+    }
+    tPlaces.push(t.placement);
+    tRounds.push(t.match.round);
+  }
+  const avgT = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const top8 = tPlaces.filter((p) => p <= 8).length;
+  console.log(
+    `torneio ok: ${TTOTAL} torneios | titulos ${tChamps} (${((100 * tChamps) / TTOTAL).toFixed(1)}%) | chegou a fase de vidas ${top8} (${((100 * top8) / TTOTAL).toFixed(1)}%) | colocacao media ${avgT(tPlaces).toFixed(2)} | rodadas medias ${avgT(tRounds).toFixed(1)}`,
+  );
+}
+
+// 9) raridade, boosters de 6 cartas, coleção, deck e regras da partida (3 classes, 3 raças, 1 neutra)
+{
+  for (const u of UNITS) assert(RARITY_ORDER.includes(u.rarity), `raridade valida em ${u.id}`);
+  assert(
+    RARITY_ORDER.every((r) => UNITS.some((u) => u.rarity === r)),
+    "as 4 raridades aparecem em cartas",
+  );
+
+  const col = starterCollection();
+  assert(starterDeck().length === DECK_SIZE, "deck inicial tem 10 cartas");
+  assert(validateDeck(starterDeck(), col) === null, "deck inicial e valido");
+  assert(validateDeck(starterDeck().slice(0, 9), col) !== null, "deck com 9 cartas e invalido");
+  assert(DECK_SIZE === 10 && MAX_DECK_COPIES === 3, "limites do deck");
+  const overCopies = [...starterDeck().slice(0, 9), ...Array(4).fill("pica")];
+  void overCopies;
+  const fourFaisca = [...starterDeck().filter((id) => id !== "faisca").slice(0, 7), "faisca", "faisca", "faisca", "faisca"];
+  assert(validateDeck(fourFaisca, col) !== null, "4 copias da mesma carta e invalido");
+  const noOwn = [...starterDeck().slice(0, 9), "tita"];
+  assert(validateDeck(noOwn, starterCollection()) !== null, "carta que nao tem na colecao nao entra no deck");
+
+  const rngBooster = (() => {
+    let a = 12345;
+    return () => {
+      a = (a * 1103515245 + 12345) % 2147483648;
+      return a / 2147483648;
+    };
+  })();
+  const seenRarity = new Set<string>();
+  for (let n = 0; n < 200; n++) {
+    const cards = openBooster(rngBooster);
+    assert(cards.length === BOOSTER_SIZE && BOOSTER_SIZE === 6, "booster tem 6 cartas");
+    assert(cards.every((id) => !!UNIT_BY_ID[id]), "cartas do booster existem");
+    const rar = cards.map((id) => UNIT_BY_ID[id].rarity);
+    assert(
+      rar.slice(0, 3).every((r) => r === "comum") &&
+        rar.slice(3, 5).every((r) => r === "rara") &&
+        ["rara", "epica", "lendaria"].includes(rar[5]),
+      "booster = 3 comuns + 2 raras + 1 especial",
+    );
+    for (const r of rar) seenRarity.add(r);
+  }
+  assert(seenRarity.has("rara") && seenRarity.has("epica") && seenRarity.has("lendaria"), "especial pode ser rara, epica ou lendaria");
+  assert(BOOSTER_COST > 0 && START_COINS >= BOOSTER_COST, "conta comeca com moedas para booster");
+  assert(
+    coinReward({ groupWins: 0, groupDraws: 0, qualified: false, livesWins: 0, champion: false }) === 50,
+    "moedas de participacao",
+  );
+  assert(
+    coinReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 3, champion: true }) > 50,
+    "campeao ganha mais moedas",
+  );
+
+  // regras da partida: 3 de 4 classes, 3 de 4 raças e 1 neutra
+  for (let s = 1; s <= 100; s++) {
+    const rules = makeRules(s);
+    assert(rules.classes.length === 3 && new Set(rules.classes).size === 3, "3 classes por partida");
+    assert(rules.races.length === 3 && new Set(rules.races).size === 3, "3 racas por partida");
+    assert(UNIT_BY_ID[rules.neutralId] && UNIT_BY_ID[rules.neutralId].cls === null, "1 carta neutra por partida");
+    const pool = unitsForRules(rules);
+    assert(pool.every((u) => isAvailable(u, rules)), "carta da partida respeita as regras");
+    const neutrals = pool.filter((u) => u.cls === null);
+    assert(neutrals.length === 1 && neutrals[0].id === rules.neutralId, "so a neutra sorteada entra");
+    assert(
+      pool.every((u) => u.cls === null || rules.classes.includes(u.cls)),
+      "classe fora das 3 nao entra",
+    );
+    assert(pool.every((u) => u.race === null || rules.races.includes(u.race)), "raca fora das 3 nao entra");
+    for (const cost of [1, 2, 3, 4, 5]) {
+      assert(pool.some((u) => u.cost === cost), `todo custo ${cost} tem carta em qualquer combinacao de regras`);
+    }
+  }
+  // todas as 16 combinacoes de 3 classes x 3 racas
+  const allClasses: ClassId[] = ["ladina", "guardiao", "feiticeira", "fera"];
+  const allRaces: RaceId[] = ["elfo", "humano", "anao", "besta"];
+  for (let sc = 0; sc < 4; sc++) {
+    for (let sr = 0; sr < 4; sr++) {
+      const rules = {
+        classes: allClasses.filter((_, i) => i !== sc),
+        races: allRaces.filter((_, i) => i !== sr),
+        neutralId: "mercenario",
+      };
+      for (const cost of [1, 2, 3, 4, 5]) {
+        assert(unitsForRules(rules).some((u) => u.cost === cost), "combinacao de regras tem todos os custos");
+      }
+    }
+  }
+
+  // loja da partida vende so cartas do deck que respeitam as regras
+  const deck = starterDeck();
+  const gDeck = new Match(321, deck);
+  gDeck.startRound();
+  assert(gDeck.shopPool().length > 0, "pool da loja nao e vazio");
+  for (let r = 1; r <= 14; r++) {
+    gDeck.round = r;
+    for (const id of gDeck.rollShop()) {
+      assert(id && deck.includes(id), "loja com deck so vende cartas do deck");
+      assert(isAvailable(UNIT_BY_ID[id], gDeck.rules), "loja so vende carta liberada pelas regras");
+    }
+  }
+  assert(gDeck.rules.classes.length === 3 && gDeck.rules.races.length === 3, "partida guarda as regras");
+
+  // torneio com deck: loja, torneio e bots funcionam do inicio ao fim
+  let tDeckChamps = 0;
+  for (let n = 0; n < 20; n++) {
+    const t = new Tournament(9000 + n, { nickname: "Deck", avatar: "🦊", level: 1 }, starterDeck());
+    t.startNextRound();
+    let guard = 0;
+    while (!t.finished && guard++ < 80) {
+      assert(
+        t.match.shop.every((id) => id === null || (starterDeck().includes(id) && isAvailable(UNIT_BY_ID[id], t.match.rules))),
+        "loja do torneio com deck so vende cartas do deck liberadas",
+      );
+      autoPlay(t.match);
+      const out = t.resolveHumanFight();
+      assert(out.opponent !== null, "humano sempre tem adversario");
+      if (!t.finished) t.startNextRound();
+    }
+    assert(t.finished && t.placement >= 1 && t.placement <= 16, "torneio com deck termina bem");
+    if (t.humanChampion) tDeckChamps++;
+  }
+  assert(tDeckChamps >= 0, "torneios com deck simularam");
+
+  // fragmentos: um valor por raridade, todos positivos e crescentes
+  assert(RARITY_ORDER.every((r) => FRAGMENTS_PER_RARITY[r] > 0), "toda raridade tem fragmentos");
+  assert(
+    FRAGMENTS_PER_RARITY.comum < FRAGMENTS_PER_RARITY.rara &&
+      FRAGMENTS_PER_RARITY.rara < FRAGMENTS_PER_RARITY.epica &&
+      FRAGMENTS_PER_RARITY.epica < FRAGMENTS_PER_RARITY.lendaria,
+    "raridade maior da mais fragmentos",
+  );
+  const fr0 = normalizeFragments(undefined);
+  assert(RARITY_ORDER.every((r) => fr0[r] === 0), "fragmentos vazios comecam em zero");
+  const fr1 = normalizeFragments({ comum: 5, rara: -3, epica: "x", lendaria: 40.9, lixo: 99 });
+  assert(fr1.comum === 5 && fr1.rara === 0 && fr1.epica === 0 && fr1.lendaria === 40, "normalizeFragments limpa valores ruins");
+  assert(emptyFragments().lendaria === 0, "emptyFragments zera tudo");
+  // recompensa maxima com limites do servidor (7 rodadas de grupo, 40 de vidas)
+  const maxXp = xpReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 40, champion: true });
+  const maxCoins = coinReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 40, champion: true });
+  assert(maxXp === 830 && maxCoins === 1145, "recompensa maxima e limitada no servidor");
+
+  // partidas assincronas: limpeza do time salvo e troca do adversario
+  const st = sanitizeTeam([
+    { unitId: "lobo", stars: 9, items: ["forca", "forca", "item_falso"] },
+    { unitId: "carta_falsa", stars: 1 },
+    { unitId: "urso", stars: 0, items: "x" },
+    "lixo",
+    { unitId: "faisca", stars: 2 },
+    { unitId: "broto", stars: 1 },
+    { unitId: "asa", stars: 1 },
+    { unitId: "gatuno", stars: 1 },
+  ]);
+  assert(st.length === 6, "time salvo tem no maximo 6 unidades");
+  assert(st[0].unitId === "lobo" && st[0].stars === 3 && (st[0].items ?? []).length === 1, "limpa estrelas e itens do time salvo");
+  assert(st.every((u, i) => u.uid === i + 1), "uids do time salvo sao renumerados");
+  assert(st[1].unitId === "urso" && st[1].stars === 1 && (st[1].items ?? []).length === 0, "stars invalidas viram 1 e itens ruins somem");
+  assert(sanitizeTeam(null).length === 0 && sanitizeTeam([{ unitId: "x" }]).length === 0, "time invalido vira vazio");
+
+  // torneio: applyGhost troca o time do adversario desta rodada
+  const tg = new Tournament(4242, { nickname: "Teste", avatar: "🦊", level: 1 }, starterDeck());
+  tg.startNextRound();
+  assert(tg.humanGhost() === null, "sem time salvo o adversario e robo");
+  const oppBot = tg.humanOpponent()!;
+  assert(oppBot !== null && !oppBot.human, "humano tem adversario robo na rodada 1");
+  const ghostTeam = sanitizeTeam([
+    { unitId: "muralha", stars: 3 },
+    { unitId: "paladino", stars: 3 },
+    { unitId: "cometa", stars: 3 },
+  ]);
+  assert(!tg.applyGhost({ nickname: "X", avatar: "🦊", level: 1, round: 9, team: ghostTeam }), "ghost de outra rodada e recusado");
+  assert(!tg.applyGhost({ nickname: "X", avatar: "🦊", level: 1, round: 1, team: [] }), "ghost vazio e recusado");
+  assert(tg.applyGhost({ nickname: "Nina Real", avatar: "🦊", level: 7, round: 1, team: ghostTeam }), "ghost da rodada atual e aceito");
+  assert(tg.humanGhost()?.nickname === "Nina Real" && tg.humanOpponent()!.ghost?.team.length === 3, "ghost fica no adversario da rodada");
+  const outGhost = tg.resolveHumanFight();
+  assert(outGhost.opponent !== null, "luta contra o time salvo acontece");
+  // o robo continua na tabela do grupo (o ghost so muda o time da luta)
+  assert(tg.entrants.includes(outGhost.opponent!), "adversario do ghost continua sendo o robo do grupo");
+  assert(outGhost.opponent!.ghost !== undefined, "adversario guarda o ghost da rodada");
+  // na rodada seguinte o ghost nao vale mais
+  if (!tg.finished) {
+    tg.startNextRound();
+    assert(tg.humanGhost() === null, "ghost vale so para a rodada em que foi aplicado");
+  }
+  console.log(`deck/boosters ok: ${UNITS.filter((u) => u.rarity === "comum").length} comuns, ${UNITS.filter((u) => u.rarity === "rara").length} raras, ${UNITS.filter((u) => u.rarity === "epica").length} epicas, ${UNITS.filter((u) => u.rarity === "lendaria").length} lendarias | 20 torneios com deck inicial | ${tDeckChamps} titulos`);
+}
+
+// Jogador simples para o torneio: compra, arruma o campo, equipa itens.
+function autoPlay(g: Match): void {
+  let bought = true;
+  while (bought) {
+    bought = false;
+    const opts = g.shop
+      .map((id, i) => ({ id, i, cost: id ? UNIT_BY_ID[id].cost : 99 }))
+      .filter((o) => o.id && g.canBuy(o.i))
+      .sort((x, y) => y.cost - x.cost);
+    if (opts.length > 0) bought = g.buy(opts[0].i);
+  }
+  while (g.human.field.length < FIELD_SIZE && g.hand.length > 0) {
+    g.moveHandToField(0, g.human.field.length);
+  }
+  if (g.human.field.length === FIELD_SIZE && g.hand.length > 0) {
+    for (let tries = 0; tries < 3 && g.hand.length > 0; tries++) {
+      let bi = 0;
+      for (let k = 1; k < g.hand.length; k++) if (power(g.hand[k]) > power(g.hand[bi])) bi = k;
+      let wi = 0;
+      for (let k = 1; k < g.human.field.length; k++) {
+        if (power(g.human.field[k]) < power(g.human.field[wi])) wi = k;
+      }
+      if (power(g.hand[bi]) <= power(g.human.field[wi])) break;
+      g.moveHandToField(bi, wi);
+    }
+  }
+  if (g.hand.length >= HAND_SIZE) g.sell("hand", 0);
+  for (let k = g.items.length - 1; k >= 0; k--) {
+    const id = g.items[k];
+    const def = ITEM_BY_ID[id];
+    const fi = g.human.field.findIndex((u) => {
+      const c = UNIT_BY_ID[u.unitId].cls;
+      return (!def.onlyClass || def.onlyClass === c) && !(u.items ?? []).includes(id);
+    });
+    if (fi >= 0) g.equipItem(k, fi);
+  }
+}

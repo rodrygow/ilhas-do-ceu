@@ -1,0 +1,2897 @@
+// src/core.ts
+var RARITY_NAME = {
+  comum: "Comum",
+  rara: "Rara",
+  epica: "Épica",
+  lendaria: "Lendária"
+};
+var RARITY_ORDER = ["comum", "rara", "epica", "lendaria"];
+var KEYWORD_TEXT = {
+  provocar: "Provocar — tem de ser atacado antes dos outros.",
+  rajada: "Rajada — ataca duas vezes.",
+  vampiro: "Vampiro — cura-se com o dano que causa.",
+  escudo: "Escudo — ignora o primeiro dano.",
+  reviver: "Reviver — ao cair, volta com 1❤ uma vez.",
+  ultimo_suspiro: "Último suspiro — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório."
+};
+var KEYWORD_NAME = {
+  provocar: "Provocar",
+  rajada: "Rajada",
+  vampiro: "Vampiro",
+  escudo: "Escudo",
+  reviver: "Reviver",
+  ultimo_suspiro: "Último suspiro"
+};
+var UNITS = [
+  { id: "faisca", name: "Faísca", cost: 1, rarity: "comum", cls: "ladina", race: "elfo", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca" },
+  { id: "pedrinha", name: "Pedrinha Viva", cost: 1, rarity: "comum", cls: "guardiao", race: "anao", atk: 1, hp: 3, keywords: ["provocar"], icon: "\uD83E\uDEA8" },
+  { id: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", cls: "feiticeira", race: "elfo", atk: 1, hp: 2, keywords: ["reviver"], icon: "\uD83C\uDF31" },
+  { id: "asa", name: "Asa de Brisa", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: ["rajada"], icon: "\uD83E\uDEB6" },
+  { id: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", cls: "feiticeira", race: "besta", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83C\uDF44" },
+  { id: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", cls: "ladina", race: "humano", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDDE1️" },
+  { id: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", cls: "guardiao", race: "humano", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" },
+  { id: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", cls: "ladina", race: "besta", atk: 2, hp: 1, keywords: [], icon: "\uD83E\uDD8A", art: "raposa" },
+  { id: "ladina", name: "Ladina", cost: 2, rarity: "rara", cls: "ladina", race: "elfo", atk: 2, hp: 2, keywords: ["rajada"], icon: "\uD83D\uDDE1️", art: "ladina" },
+  { id: "lobo", name: "Lobo de Névoa", cost: 2, rarity: "comum", cls: "fera", race: "besta", atk: 3, hp: 2, keywords: [], icon: "\uD83D\uDC3A", art: "lobo" },
+  { id: "tartaruga", name: "Tartaruga de Coral", cost: 2, rarity: "comum", cls: "guardiao", race: "besta", atk: 1, hp: 5, keywords: ["provocar"], icon: "\uD83D\uDC22" },
+  { id: "cabra", name: "Cabra da Colina", cost: 2, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 3, keywords: ["vampiro"], icon: "\uD83D\uDC10" },
+  { id: "escaravelho", name: "Escaravelho Rúnico", cost: 2, rarity: "rara", cls: "guardiao", race: "anao", atk: 2, hp: 2, keywords: ["escudo"], icon: "\uD83E\uDEB2" },
+  { id: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", cls: "guardiao", race: "besta", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" },
+  { id: "curandeira", name: "Curandeira da Vila", cost: 2, rarity: "rara", cls: "feiticeira", race: "humano", atk: 1, hp: 3, keywords: ["vampiro", "reviver"], icon: "\uD83C\uDF3F" },
+  { id: "mestre", name: "Mestre Espadachim", cost: 2, rarity: "comum", cls: "ladina", race: "humano", atk: 3, hp: 2, keywords: [], icon: "⚔️" },
+  { id: "urso", name: "Urso de Geada", cost: 3, rarity: "rara", cls: "guardiao", race: "besta", atk: 3, hp: 5, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" },
+  { id: "garca", name: "Garça de Papel", cost: 3, rarity: "rara", cls: "feiticeira", race: "elfo", atk: 4, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDD4A️", art: "garca" },
+  { id: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", cls: "feiticeira", race: "besta", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83D\uDC0B" },
+  { id: "tigre", name: "Tigre de Âmbar", cost: 3, rarity: "rara", cls: "fera", race: "besta", atk: 4, hp: 2, keywords: ["escudo"], icon: "\uD83D\uDC05" },
+  { id: "ourico", name: "Ouriço de Ferro", cost: 3, rarity: "rara", cls: "guardiao", race: "anao", atk: 2, hp: 3, keywords: ["provocar", "escudo"], icon: "\uD83E\uDD94" },
+  { id: "raposa", name: "Raposa Astral", cost: 3, rarity: "rara", cls: "ladina", race: "elfo", atk: 3, hp: 3, keywords: ["rajada", "vampiro"], icon: "\uD83E\uDD8A", art: "raposa" },
+  { id: "capitao", name: "Capitão da Guarda", cost: 3, rarity: "epica", cls: "guardiao", race: "humano", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "\uD83D\uDEE1️" },
+  { id: "cacador", name: "Caçador de Feras", cost: 3, rarity: "rara", cls: "fera", race: "humano", atk: 4, hp: 2, keywords: ["rajada"], icon: "\uD83C\uDFF9" },
+  { id: "mercenario", name: "Mercenário", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: ["escudo"], icon: "\uD83E\uDE96" },
+  { id: "lua", name: "Lâmina da Lua", cost: 4, rarity: "epica", cls: "ladina", race: "elfo", atk: 5, hp: 4, keywords: ["rajada"], icon: "\uD83C\uDF19" },
+  { id: "muralha", name: "Muralha de Nuvem", cost: 4, rarity: "epica", cls: "guardiao", race: "anao", atk: 3, hp: 8, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" },
+  { id: "cometa", name: "Arauto do Cometa", cost: 4, rarity: "epica", cls: "feiticeira", race: "elfo", atk: 5, hp: 4, keywords: ["vampiro", "reviver"], icon: "☄️" },
+  { id: "onca", name: "Onça das Nuvens", cost: 4, rarity: "epica", cls: "fera", race: "besta", atk: 5, hp: 5, keywords: ["vampiro"], icon: "\uD83D\uDC06" },
+  { id: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", cls: "fera", race: "besta", atk: 5, hp: 5, keywords: ["rajada"], icon: "\uD83D\uDC3A", art: "lobo" },
+  { id: "paladino", name: "Paladino do Céu", cost: 4, rarity: "epica", cls: "guardiao", race: "humano", atk: 5, hp: 6, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDEE1️" },
+  { id: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", cls: "feiticeira", race: "elfo", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨", art: "faisca" },
+  { id: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", cls: "ladina", race: "humano", atk: 5, hp: 4, keywords: ["rajada"], icon: "\uD83D\uDDE1️" },
+  { id: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", cls: "ladina", race: "elfo", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "\uD83C\uDFAD", art: "ladina" },
+  { id: "tita", name: "Titã de Névoa", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 5, hp: 10, keywords: ["provocar", "escudo"], icon: "\uD83D\uDDFF" },
+  { id: "estrela", name: "Estrela Cadente", cost: 5, rarity: "lendaria", cls: "feiticeira", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "ultimo_suspiro"], icon: "\uD83C\uDF20" },
+  { id: "dragao", name: "Dragão das Nuvens", cost: 5, rarity: "lendaria", cls: "fera", race: "besta", atk: 8, hp: 7, keywords: ["vampiro"], icon: "\uD83D\uDC09" },
+  { id: "arquimaga", name: "Arquimaga Élfica", cost: 5, rarity: "epica", cls: "feiticeira", race: "elfo", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" },
+  { id: "general", name: "General Anão", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 6, hp: 9, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83E\uDE93" },
+  { id: "mestre_ladrao", name: "Mestre dos Ladrões", cost: 5, rarity: "lendaria", cls: "ladina", race: "humano", atk: 7, hp: 5, keywords: ["vampiro", "reviver"], icon: "\uD83D\uDDE1️" },
+  { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "\uD83E\uDD8A", art: "raposa" }
+];
+var UNIT_BY_ID = Object.fromEntries(UNITS.map((u) => [u.id, u]));
+function statsFor(def, stars) {
+  const mult = 2 ** (stars - 1);
+  return { atk: def.atk * mult, hp: def.hp * mult };
+}
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function shuffle(arr, rand) {
+  for (let i = arr.length - 1;i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+function mergeTeam(team) {
+  let result = [...team];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const groups = new Map;
+    for (const u of result) {
+      const key = `${u.unitId}:${u.stars}`;
+      const list = groups.get(key) ?? [];
+      list.push(u);
+      groups.set(key, list);
+    }
+    for (const list of groups.values()) {
+      if (list.length >= 3 && list[0].stars < 3) {
+        const keep = list[0];
+        const remove = new Set(list.slice(1, 3));
+        const stars = keep.stars + 1;
+        result = result.filter((u) => !remove.has(u));
+        result[result.indexOf(keep)] = { ...keep, stars };
+        changed = true;
+        break;
+      }
+    }
+  }
+  return result;
+}
+var CLASSES = [
+  {
+    id: "ladina",
+    name: "Ladina",
+    icon: "\uD83D\uDDE1️",
+    tiers: [
+      { need: 2, text: "Ladinas ganham +2⚔", atk: 2 },
+      { need: 4, text: "Ladinas ganham +4⚔", atk: 4 }
+    ]
+  },
+  {
+    id: "guardiao",
+    name: "Guardião",
+    icon: "\uD83D\uDEE1️",
+    tiers: [
+      { need: 2, text: "Guardiões ganham +4❤", hp: 4 },
+      { need: 4, text: "Guardiões ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] }
+    ]
+  },
+  {
+    id: "feiticeira",
+    name: "Feiticeira",
+    icon: "✨",
+    tiers: [
+      { need: 2, text: "Feiticeiras ganham Vampiro", grant: ["vampiro"] },
+      { need: 4, text: "Feiticeiras ganham Vampiro e +3❤", hp: 3, grant: ["vampiro"] }
+    ]
+  },
+  {
+    id: "fera",
+    name: "Fera",
+    icon: "\uD83D\uDC3E",
+    tiers: [
+      { need: 2, text: "Feras ganham +1⚔ e +1❤", atk: 1, hp: 1 },
+      { need: 4, text: "Feras ganham +3⚔ e +3❤", atk: 3, hp: 3 }
+    ]
+  }
+];
+var RACES = [
+  {
+    id: "elfo",
+    name: "Elfo",
+    icon: "\uD83E\uDDDD",
+    tiers: [
+      { need: 2, text: "Elfos ganham +1⚔ e +2❤", atk: 1, hp: 2 },
+      { need: 4, text: "Elfos ganham +3⚔ e +4❤", atk: 3, hp: 4 }
+    ]
+  },
+  {
+    id: "humano",
+    name: "Humano",
+    icon: "\uD83E\uDDD1",
+    tiers: [
+      { need: 2, text: "Humanos ganham +2⚔", atk: 2 },
+      { need: 4, text: "Humanos ganham +4⚔ e +2❤", atk: 4, hp: 2 }
+    ]
+  },
+  {
+    id: "anao",
+    name: "Anão",
+    icon: "\uD83E\uDDD4",
+    tiers: [
+      { need: 2, text: "Anões ganham +3❤", hp: 3 },
+      { need: 4, text: "Anões ganham +6❤ e Escudo", hp: 6, grant: ["escudo"] }
+    ]
+  },
+  {
+    id: "besta",
+    name: "Besta",
+    icon: "\uD83D\uDC3E",
+    tiers: [
+      { need: 2, text: "Bestas ganham +2❤", hp: 2 },
+      { need: 4, text: "Bestas ganham +2⚔ e +4❤", atk: 2, hp: 4 }
+    ]
+  }
+];
+var CLASS_BY_ID = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
+var RACE_BY_ID = Object.fromEntries(RACES.map((r) => [r.id, r]));
+function tierOf(count, def) {
+  return count >= def.tiers[1].need ? 1 : count >= def.tiers[0].need ? 0 : -1;
+}
+function synergiesFor(team) {
+  const classCounts = { ladina: 0, guardiao: 0, feiticeira: 0, fera: 0 };
+  const raceCounts = { elfo: 0, humano: 0, anao: 0, besta: 0 };
+  for (const u of team) {
+    const def = UNIT_BY_ID[u.unitId];
+    if (!def)
+      continue;
+    if (def.cls)
+      classCounts[def.cls]++;
+    if (def.race)
+      raceCounts[def.race]++;
+  }
+  const classInfo = CLASSES.map((c) => {
+    const count = classCounts[c.id];
+    return { kind: "classe", id: c.id, name: c.name, icon: c.icon, tiers: c.tiers, count, tier: tierOf(count, c) };
+  });
+  const raceInfo = RACES.map((r) => {
+    const count = raceCounts[r.id];
+    return { kind: "raca", id: r.id, name: r.name, icon: r.icon, tiers: r.tiers, count, tier: tierOf(count, r) };
+  });
+  return [...classInfo, ...raceInfo];
+}
+function makeRules(seed) {
+  const rand = rng((seed ^ 2654435769) >>> 0);
+  const classes = CLASSES.map((c) => c.id);
+  const races = RACES.map((r) => r.id);
+  shuffle(classes, rand);
+  shuffle(races, rand);
+  const neutrals = UNITS.filter((u) => u.cls === null && u.race === null);
+  const neutralId = neutrals[Math.floor(rand() * neutrals.length)]?.id ?? "mercenario";
+  return { classes: classes.slice(0, 3), races: races.slice(0, 3), neutralId };
+}
+function isAvailable(def, rules) {
+  if (def.cls === null || def.race === null)
+    return def.id === rules.neutralId;
+  return rules.classes.includes(def.cls) && rules.races.includes(def.race);
+}
+function unitsForRules(rules) {
+  return UNITS.filter((u) => isAvailable(u, rules));
+}
+var ITEMS = [
+  {
+    id: "mascara",
+    name: "Máscara",
+    icon: "\uD83C\uDFAD",
+    desc: "Só em Ladina: +2⚔, +2❤ e Vampiro.",
+    onlyClass: "ladina",
+    atk: 2,
+    hp: 2,
+    keyword: "vampiro"
+  },
+  { id: "forca", name: "Bônus de Força", icon: "\uD83D\uDCAA", desc: "+3⚔.", atk: 3 },
+  { id: "vigor", name: "Bônus de Vigor", icon: "❤️", desc: "+4❤.", hp: 4 },
+  { id: "escudo", name: "Bônus de Escudo", icon: "\uD83D\uDEE1️", desc: "Dá Escudo.", keyword: "escudo" },
+  { id: "rajada", name: "Bônus de Rajada", icon: "\uD83D\uDCA8", desc: "Dá Rajada.", keyword: "rajada" },
+  { id: "vampiro", name: "Bônus de Vampiro", icon: "\uD83E\uDE78", desc: "Dá Vampiro.", keyword: "vampiro" },
+  { id: "reviver", name: "Bônus de Reviver", icon: "♻️", desc: "Dá Reviver.", keyword: "reviver" },
+  { id: "suspiro", name: "Bônus de Último Suspiro", icon: "\uD83D\uDCA5", desc: "Dá Último suspiro.", keyword: "ultimo_suspiro" }
+];
+var ITEM_BY_ID = Object.fromEntries(ITEMS.map((it) => [it.id, it]));
+var BONUS_ITEMS = ["forca", "vigor", "escudo", "rajada", "vampiro", "reviver", "suspiro"];
+function itemRewardFor(unitId, rand) {
+  const def = UNIT_BY_ID[unitId];
+  if (def && def.cls === "ladina")
+    return "mascara";
+  return BONUS_ITEMS[Math.floor(rand() * BONUS_ITEMS.length)];
+}
+function canEquip(itemId, unitId) {
+  const it = ITEM_BY_ID[itemId];
+  const def = UNIT_BY_ID[unitId];
+  if (!it || !def)
+    return false;
+  if (!it.onlyClass)
+    return true;
+  return it.onlyClass === def.cls;
+}
+function makeFighter(inst) {
+  const def = UNIT_BY_ID[inst.unitId];
+  const s = statsFor(def, inst.stars);
+  const keywords = [...def.keywords];
+  let bonusAtk = 0;
+  let bonusHp = 0;
+  const items = [...inst.items ?? []];
+  for (const id of items) {
+    const it = ITEM_BY_ID[id];
+    if (!it)
+      continue;
+    bonusAtk += it.atk ?? 0;
+    bonusHp += it.hp ?? 0;
+    if (it.keyword && !keywords.includes(it.keyword))
+      keywords.push(it.keyword);
+  }
+  return {
+    uid: inst.uid,
+    unitId: def.id,
+    name: def.name,
+    icon: def.icon,
+    art: def.art,
+    cls: def.cls,
+    race: def.race,
+    stars: inst.stars,
+    atk: s.atk + bonusAtk,
+    hp: s.hp + bonusHp,
+    maxHp: s.hp + bonusHp,
+    keywords,
+    escudo: keywords.includes("escudo"),
+    revived: false,
+    died: false,
+    items
+  };
+}
+function applySynergies(fighters, team) {
+  const syn = synergiesFor(team);
+  const classActive = new Map;
+  const raceActive = new Map;
+  for (const s of syn) {
+    if (s.tier < 0)
+      continue;
+    (s.kind === "classe" ? classActive : raceActive).set(s.id, s.tiers[s.tier]);
+  }
+  for (const f of fighters) {
+    const tiers = [
+      f.cls ? classActive.get(f.cls) : undefined,
+      f.race ? raceActive.get(f.race) : undefined
+    ];
+    for (const t of tiers) {
+      if (!t)
+        continue;
+      if (t.atk)
+        f.atk += t.atk;
+      if (t.hp) {
+        f.hp += t.hp;
+        f.maxHp += t.hp;
+      }
+      for (const k of t.grant ?? []) {
+        if (!f.keywords.includes(k))
+          f.keywords.push(k);
+      }
+    }
+    f.escudo = f.keywords.includes("escudo");
+  }
+}
+function cloneAll(list) {
+  return list.map((f) => ({ ...f }));
+}
+function simulate(teamA, teamB, seed, round) {
+  const rand = rng(seed);
+  const A = teamA.map(makeFighter);
+  const B = teamB.map(makeFighter);
+  applySynergies(A, teamA);
+  applySynergies(B, teamB);
+  const startA = cloneAll(A);
+  const startB = cloneAll(B);
+  const steps = [];
+  const alive = (arr) => arr.filter((f) => f.hp > 0);
+  let turn;
+  if (alive(A).length > alive(B).length)
+    turn = "a";
+  else if (alive(B).length > alive(A).length)
+    turn = "b";
+  else
+    turn = rand() < 0.5 ? "a" : "b";
+  const cursor = { a: 0, b: 0 };
+  let attacks = 0;
+  const MAX_ATTACKS = 60;
+  const stateKey = () => `${A.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}`).join(",")}|${B.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}`).join(",")}`;
+  const seen = new Map;
+  let stalemate = false;
+  const processDeaths = (texts) => {
+    for (let guard = 0;guard < 60; guard++) {
+      const all = [...A, ...B];
+      const victim = all.find((f) => f.hp <= 0 && !f.died);
+      if (!victim)
+        break;
+      if (victim.keywords.includes("reviver") && !victim.revived) {
+        victim.revived = true;
+        victim.hp = 1;
+        texts.push(`${victim.name} revive com 1❤`);
+        continue;
+      }
+      victim.died = true;
+      victim.hp = 0;
+      if (victim.keywords.includes("ultimo_suspiro")) {
+        const foes = (A.includes(victim) ? B : A).filter((f) => f.hp > 0);
+        if (foes.length > 0) {
+          const t = foes[Math.floor(rand() * foes.length)];
+          if (t.escudo) {
+            t.escudo = false;
+            texts.push(`${victim.name} (último suspiro) ataca ${t.name}, mas o Escudo bloqueia`);
+          } else {
+            t.hp -= victim.atk;
+            texts.push(`${victim.name} (último suspiro) causa ${victim.atk}⚔ a ${t.name}${t.hp <= 0 ? "" : ` (${t.hp}❤)`}`);
+          }
+        }
+      }
+    }
+  };
+  while (alive(A).length > 0 && alive(B).length > 0 && attacks < MAX_ATTACKS && !stalemate) {
+    const own = turn === "a" ? A : B;
+    const foe = turn === "a" ? B : A;
+    let attacker = null;
+    for (let k = 0;k < own.length; k++) {
+      const idx = (cursor[turn] + k) % own.length;
+      if (own[idx].hp > 0) {
+        attacker = own[idx];
+        cursor[turn] = (idx + 1) % own.length;
+        break;
+      }
+    }
+    if (!attacker)
+      break;
+    const hits = attacker.keywords.includes("rajada") ? 2 : 1;
+    for (let h = 0;h < hits && attacker.hp > 0 && alive(foe).length > 0; h++) {
+      attacks++;
+      const taunts = alive(foe).filter((f) => f.keywords.includes("provocar"));
+      const pool = taunts.length > 0 ? taunts : alive(foe);
+      const target = pool[Math.floor(rand() * pool.length)];
+      let text;
+      let hit;
+      if (target.escudo) {
+        target.escudo = false;
+        text = `${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`;
+        hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed: 0, blocked: true, killed: false };
+      } else {
+        target.hp -= attacker.atk;
+        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${Math.max(0, target.hp)}❤)`];
+        let healed = 0;
+        if (attacker.keywords.includes("vampiro")) {
+          const before = attacker.hp;
+          attacker.hp = Math.min(attacker.maxHp, attacker.hp + attacker.atk);
+          healed = attacker.hp - before;
+          if (healed > 0)
+            parts.push(`${attacker.name} cura ${healed}❤`);
+        }
+        const extra = [];
+        if (target.hp <= 0)
+          processDeaths(extra);
+        const dead = target.hp <= 0;
+        parts.push(...extra);
+        if (dead)
+          parts.push(`${target.name} caiu`);
+        text = parts.join(" · ");
+        hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: attacker.atk, healed, blocked: false, killed: dead };
+      }
+      steps.push({ text, a: cloneAll(A), b: cloneAll(B), hit });
+      if (alive(A).length === 0 || alive(B).length === 0)
+        break;
+      if (!hit.killed) {
+        const key = stateKey();
+        const count = (seen.get(key) ?? 0) + 1;
+        seen.set(key, count);
+        if (count >= 3) {
+          stalemate = true;
+          break;
+        }
+      }
+    }
+    turn = turn === "a" ? "b" : "a";
+  }
+  const aAlive = alive(A);
+  const bAlive = alive(B);
+  let winner;
+  if (aAlive.length === 0 && bAlive.length === 0)
+    winner = "draw";
+  else if (aAlive.length === 0)
+    winner = "b";
+  else if (bAlive.length === 0)
+    winner = "a";
+  else {
+    const ha = aAlive.reduce((s, f) => s + f.hp, 0);
+    const hb = bAlive.reduce((s, f) => s + f.hp, 0);
+    winner = ha === hb ? "draw" : ha > hb ? "a" : "b";
+  }
+  const survivors = winner === "a" ? aAlive : winner === "b" ? bAlive : [];
+  const starSum = survivors.reduce((s, f) => s + f.stars, 0);
+  const damage = winner === "draw" ? 0 : starSum + Math.floor(round / 2);
+  return {
+    winner,
+    damage,
+    steps,
+    startA,
+    startB,
+    endA: cloneAll(A),
+    endB: cloneAll(B)
+  };
+}
+
+// src/game.ts
+var START_HEARTS = 25;
+var FIELD_SIZE = 6;
+var HAND_SIZE = 6;
+var SHOP_SIZE = 5;
+var SELL_GOLD = 1;
+var REFRESH_COST = 1;
+function goldForRound(round) {
+  return Math.min(12, 2 + round);
+}
+function shopLevel(round) {
+  if (round <= 1)
+    return 1;
+  if (round <= 3)
+    return 2;
+  if (round <= 5)
+    return 3;
+  if (round <= 7)
+    return 4;
+  return 5;
+}
+var SHOP_WEIGHTS = {
+  1: [1],
+  2: [0.75, 0.25],
+  3: [0.55, 0.3, 0.15],
+  4: [0.4, 0.31, 0.18, 0.11],
+  5: [0.28, 0.32, 0.21, 0.12, 0.07]
+};
+
+class Match {
+  round = 0;
+  gold = 0;
+  shop = [];
+  hand = [];
+  items = [];
+  players;
+  human;
+  nextUid = 1;
+  seed;
+  rand;
+  finished = false;
+  placement = 0;
+  rules;
+  deck;
+  constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null) {
+    this.seed = seed >>> 0;
+    this.rand = rng(this.seed);
+    this.rules = makeRules(this.seed);
+    this.deck = deck ? [...deck] : null;
+    this.human = {
+      id: "voce",
+      name: "Você",
+      human: true,
+      hearts: START_HEARTS,
+      alive: true,
+      placement: 0,
+      field: []
+    };
+    this.players = [this.human];
+    const names = ["Nina", "Téo", "Kaio", "Lia", "Rui", "Bia", "Davi"];
+    for (let i = 0;i < names.length; i++) {
+      this.players.push({
+        id: "bot" + i,
+        name: `${names[i]} (robô)`,
+        human: false,
+        hearts: START_HEARTS,
+        alive: true,
+        placement: 0,
+        field: [],
+        favClass: CLASSES[Math.floor(this.rand() * CLASSES.length)].id
+      });
+    }
+  }
+  goldForRound(round) {
+    return goldForRound(round);
+  }
+  shopLevel() {
+    return shopLevel(this.round);
+  }
+  allowedCosts(round) {
+    const max = shopLevel(round);
+    return Array.from({ length: max }, (_, i) => i + 1);
+  }
+  shopPool() {
+    const avail = unitsForRules(this.rules);
+    if (!this.deck)
+      return avail;
+    const inDeck = new Set(this.deck);
+    const fromDeck = avail.filter((u) => inDeck.has(u.id));
+    return fromDeck.length > 0 ? fromDeck : avail;
+  }
+  rollShop() {
+    const weights = SHOP_WEIGHTS[shopLevel(this.round)] ?? [1];
+    const pool = this.shopPool();
+    const out = [];
+    for (let n = 0;n < SHOP_SIZE; n++) {
+      let roll = this.rand();
+      let cost = weights.length;
+      for (let k = 0;k < weights.length; k++) {
+        if (roll < weights[k]) {
+          cost = k + 1;
+          break;
+        }
+        roll -= weights[k];
+      }
+      let candidates = pool.filter((u) => u.cost === cost);
+      for (let c = cost - 1;c >= 1 && candidates.length === 0; c--) {
+        candidates = pool.filter((u) => u.cost === c);
+      }
+      if (candidates.length === 0)
+        candidates = pool;
+      out.push(candidates[Math.floor(this.rand() * candidates.length)].id);
+    }
+    return out;
+  }
+  startRound() {
+    this.round++;
+    this.gold = this.goldForRound(this.round);
+    this.shop = this.rollShop();
+    for (const p of this.players) {
+      if (!p.human && p.alive)
+        p.field = this.botTeam(p.favClass, p.field);
+    }
+  }
+  refresh() {
+    if (this.gold < REFRESH_COST)
+      return false;
+    this.gold -= REFRESH_COST;
+    this.shop = this.rollShop();
+    return true;
+  }
+  copiesOf(unitId, stars) {
+    return [...this.human.field, ...this.hand].filter((u) => u.unitId === unitId && u.stars === stars).length;
+  }
+  canBuy(index) {
+    const id = this.shop[index];
+    if (!id)
+      return false;
+    const def = UNIT_BY_ID[id];
+    if (def.cost > this.gold)
+      return false;
+    if (this.hand.length < HAND_SIZE)
+      return true;
+    return this.copiesOf(id, 1) >= 2;
+  }
+  buy(index) {
+    if (!this.canBuy(index))
+      return false;
+    const id = this.shop[index];
+    const def = UNIT_BY_ID[id];
+    this.gold -= def.cost;
+    this.shop[index] = null;
+    this.hand.push({ uid: this.nextUid++, unitId: id, stars: 1 });
+    this.mergeHuman();
+    return true;
+  }
+  mergeHuman() {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const entries = [
+        ...this.human.field.map((inst, idx) => ({ inst, where: "field", idx })),
+        ...this.hand.map((inst, idx) => ({ inst, where: "hand", idx }))
+      ];
+      const groups = new Map;
+      for (const e of entries) {
+        if (e.inst.stars >= 3)
+          continue;
+        const key = `${e.inst.unitId}:${e.inst.stars}`;
+        const list = groups.get(key) ?? [];
+        list.push(e);
+        groups.set(key, list);
+      }
+      for (const list of groups.values()) {
+        if (list.length < 3)
+          continue;
+        const sorted = [...list].sort((a, b) => a.where === b.where ? a.idx - b.idx : a.where === "field" ? -1 : 1);
+        const keep = sorted[0];
+        const remove = sorted.slice(1, 3);
+        const rmField = new Set(remove.filter((r) => r.where === "field").map((r) => r.idx));
+        const rmHand = new Set(remove.filter((r) => r.where === "hand").map((r) => r.idx));
+        this.human.field = this.human.field.filter((_, i) => !rmField.has(i));
+        this.hand = this.hand.filter((_, i) => !rmHand.has(i));
+        keep.inst.stars = keep.inst.stars + 1;
+        this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
+        changed = true;
+        break;
+      }
+    }
+  }
+  sell(where, index) {
+    const arr = where === "hand" ? this.hand : this.human.field;
+    const inst = arr[index];
+    if (!inst)
+      return false;
+    arr.splice(index, 1);
+    this.gold += SELL_GOLD;
+    return true;
+  }
+  moveHandToField(handIdx, slot) {
+    const inst = this.hand[handIdx];
+    if (!inst)
+      return false;
+    if (this.human.field.length >= FIELD_SIZE) {
+      const other = this.human.field[slot];
+      if (!other)
+        return false;
+      this.human.field[slot] = inst;
+      this.hand[handIdx] = other;
+      return true;
+    }
+    this.hand.splice(handIdx, 1);
+    const at = Math.max(0, Math.min(slot, this.human.field.length));
+    this.human.field.splice(at, 0, inst);
+    return true;
+  }
+  moveFieldToSlot(from, slot) {
+    const inst = this.human.field[from];
+    if (!inst)
+      return false;
+    this.human.field.splice(from, 1);
+    const at = Math.max(0, Math.min(slot, this.human.field.length));
+    this.human.field.splice(at, 0, inst);
+    return true;
+  }
+  moveFieldToHand(from) {
+    if (this.hand.length >= HAND_SIZE)
+      return false;
+    const inst = this.human.field[from];
+    if (!inst)
+      return false;
+    this.human.field.splice(from, 1);
+    this.hand.push(inst);
+    return true;
+  }
+  equipItem(itemIdx, fieldIdx) {
+    const itemId = this.items[itemIdx];
+    const inst = this.human.field[fieldIdx];
+    if (!itemId || !inst)
+      return false;
+    if (!canEquip(itemId, inst.unitId))
+      return false;
+    const owned = inst.items ?? [];
+    if (owned.includes(itemId))
+      return false;
+    inst.items = [...owned, itemId];
+    this.items.splice(itemIdx, 1);
+    return true;
+  }
+  botTeam(fav, base = []) {
+    return botTeamFor(this.round, fav, base, this.rand, () => this.nextUid++, this.rules);
+  }
+  applyDamage(p, dmg) {
+    if (dmg <= 0)
+      return;
+    p.hearts = Math.max(0, p.hearts - dmg);
+    if (p.hearts <= 0)
+      p.alive = false;
+  }
+  resolveRound() {
+    const alive = this.players.filter((p) => p.alive);
+    const order = [...alive];
+    shuffle(order, this.rand);
+    const pairs = [];
+    let i = 0;
+    for (;i + 1 < order.length; i += 2) {
+      pairs.push({ a: order[i], b: order[i + 1], ghost: false });
+    }
+    if (i < order.length) {
+      const solo = order[i];
+      const others = alive.filter((p) => p !== solo);
+      const ghostOf = others.length > 0 ? others[Math.floor(this.rand() * others.length)] : solo;
+      pairs.push({ a: solo, b: ghostOf, ghost: true });
+    }
+    for (const pr of pairs) {
+      if (pr.b === this.human && !pr.ghost) {
+        const t = pr.a;
+        pr.a = pr.b;
+        pr.b = t;
+      }
+    }
+    const notes = [];
+    let humanOut = null;
+    const beforeAlive = new Set(alive);
+    for (const pr of pairs) {
+      const battleSeed = Math.floor(this.rand() * 4294967295) >>> 0;
+      const res = simulate(pr.a.field, pr.b.field, battleSeed, this.round);
+      if (pr.a === this.human) {
+        const label = pr.ghost ? `${pr.b.name} (cópia)` : pr.b.name;
+        humanOut = {
+          opponent: label,
+          result: res,
+          damageTaken: res.winner === "b" ? res.damage : 0
+        };
+      }
+      if (pr.ghost) {
+        if (res.winner === "b")
+          this.applyDamage(pr.a, res.damage);
+        if (pr.a !== this.human && res.winner === "b") {
+          notes.push(`R${this.round} · ${pr.a.name} perdeu para a cópia de ${pr.b.name} (-${res.damage} ❤)`);
+        } else if (pr.a !== this.human && res.winner === "a") {
+          notes.push(`R${this.round} · ${pr.a.name} venceu a cópia de ${pr.b.name}`);
+        }
+      } else {
+        const loser = res.winner === "a" ? pr.b : res.winner === "b" ? pr.a : null;
+        if (loser)
+          this.applyDamage(loser, res.damage);
+        if (pr.a !== this.human && pr.b !== this.human) {
+          if (loser) {
+            const winnerName = res.winner === "a" ? pr.a.name : pr.b.name;
+            notes.push(`R${this.round} · ${winnerName} venceu ${loser.name} (-${res.damage} ❤)`);
+          } else {
+            notes.push(`R${this.round} · ${pr.a.name} e ${pr.b.name} empataram`);
+          }
+        }
+      }
+    }
+    const aliveAfter = this.players.filter((p) => p.alive);
+    const eliminated = [...beforeAlive].filter((p) => !p.alive);
+    const place = aliveAfter.length + 1;
+    for (const p of eliminated) {
+      p.placement = place;
+      notes.push(`R${this.round} · ${p.name} ficou sem corações e saiu (#${place})`);
+    }
+    if (!this.human.alive) {
+      this.placement = place;
+      this.finished = true;
+    } else if (aliveAfter.length === 1) {
+      this.placement = 1;
+      this.finished = true;
+    }
+    return {
+      human: humanOut,
+      notes,
+      eliminated: eliminated.map((p) => p.name),
+      finished: this.finished,
+      placement: this.placement
+    };
+  }
+}
+function unitPower(inst) {
+  const def = UNIT_BY_ID[inst.unitId];
+  const s = statsFor(def, inst.stars);
+  const kw = def.keywords.reduce((n, k) => n + (k === "provocar" ? 1 : 2), 0);
+  return s.atk + s.hp + kw + inst.stars;
+}
+function botDeckFor(rules, fav, rand) {
+  const avail = unitsForRules(rules);
+  const deck = [];
+  const want = [[1, 3], [2, 3], [3, 2], [4, 1], [5, 1]];
+  for (const [cost, n] of want) {
+    const pool = avail.filter((u) => u.cost === cost);
+    if (pool.length === 0)
+      continue;
+    const favPool = fav ? pool.filter((u) => u.cls === fav) : [];
+    for (let i = 0;i < n; i++) {
+      const src = favPool.length > 0 && rand() < 0.5 ? favPool : pool;
+      deck.push(src[Math.floor(rand() * src.length)].id);
+    }
+  }
+  return deck;
+}
+function botTeamFor(round, fav, base, rand, nextUid, rules, deck) {
+  let budget = goldForRound(round);
+  const maxCost = shopLevel(round);
+  const allowed = rules ? unitsForRules(rules) : UNITS;
+  const deckSet = deck && deck.length > 0 ? new Set(deck) : null;
+  const fromDeck = deckSet ? allowed.filter((u) => deckSet.has(u.id)) : allowed;
+  const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= maxCost);
+  let team = [...base].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, 4);
+  let guard = 0;
+  let buys = 0;
+  while (budget > 0 && guard++ < 40 && buys < 8) {
+    const affordable = poolAll.filter((u) => u.cost <= budget);
+    if (affordable.length === 0)
+      break;
+    const dupPool = affordable.filter((u) => team.some((t) => t.unitId === u.id && t.stars < 3));
+    const favPool = fav ? affordable.filter((u) => u.cls === fav) : [];
+    const roll = rand();
+    let pool = affordable;
+    if (dupPool.length > 0 && roll < 0.35)
+      pool = dupPool;
+    else if (favPool.length > 0 && roll < 0.75)
+      pool = favPool;
+    const topCost = Math.max(...pool.map((u) => u.cost));
+    const preferStrong = rand() < 0.65;
+    const tier = preferStrong ? pool.filter((u) => u.cost === topCost) : pool;
+    const pick = tier[Math.floor(rand() * tier.length)];
+    team.push({ uid: nextUid(), unitId: pick.id, stars: 1 });
+    team = mergeTeam(team);
+    budget -= pick.cost;
+    buys++;
+  }
+  team = mergeTeam(team);
+  while (team.length > FIELD_SIZE) {
+    let wi = 0;
+    for (let k = 1;k < team.length; k++) {
+      if (unitPower(team[k]) < unitPower(team[wi]))
+        wi = k;
+    }
+    team.splice(wi, 1);
+  }
+  return team;
+}
+
+// src/account.ts
+var AVATARS = [
+  "\uD83E\uDD8A",
+  "\uD83D\uDC3A",
+  "\uD83E\uDD89",
+  "\uD83D\uDC3B",
+  "\uD83D\uDC2F",
+  "\uD83E\uDD81",
+  "\uD83D\uDC38",
+  "\uD83D\uDC19",
+  "\uD83E\uDD84",
+  "\uD83D\uDC32",
+  "\uD83E\uDD16",
+  "\uD83E\uDDD9",
+  "\uD83E\uDD77",
+  "\uD83E\uDDDD",
+  "\uD83D\uDC51",
+  "\uD83C\uDFAD"
+];
+var MAX_LEVEL = 99;
+function levelForXp(xp) {
+  return Math.min(MAX_LEVEL, 1 + Math.floor(Math.sqrt(Math.max(0, xp) / 100)));
+}
+function xpForLevel(level) {
+  const n = Math.max(0, level - 1);
+  return n * n * 100;
+}
+function levelProgress(xp) {
+  const level = levelForXp(xp);
+  const base = xpForLevel(level);
+  const next = xpForLevel(level + 1);
+  return { level, cur: Math.max(0, xp - base), need: Math.max(1, next - base) };
+}
+function xpReward(s) {
+  return 20 + s.groupWins * 10 + s.groupDraws * 5 + (s.qualified ? 40 : 0) + s.livesWins * 15 + (s.champion ? 100 : 0);
+}
+function coinReward(s) {
+  return 50 + s.groupWins * 10 + (s.qualified ? 25 : 0) + s.livesWins * 20 + (s.champion ? 200 : 0);
+}
+var BOOSTER_COST = 150;
+function validateUsername(u) {
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(u))
+    return "Use de 3 a 16 letras, números ou _ no usuário.";
+  return null;
+}
+function validateNickname(n) {
+  const t = n.trim();
+  if (t.length < 2 || t.length > 16)
+    return "O apelido precisa de 2 a 16 caracteres.";
+  return null;
+}
+function validatePin(p) {
+  if (!/^\d{4}$/.test(p))
+    return "O PIN precisa ter 4 números.";
+  return null;
+}
+
+// src/collection.ts
+var BOOSTER_SIZE = 6;
+var DECK_SIZE = 10;
+var MAX_DECK_COPIES = 3;
+var FRAGMENTS_PER_RARITY = {
+  comum: 5,
+  rara: 10,
+  epica: 20,
+  lendaria: 40
+};
+var FRAGMENTS_TEXT = "Comum 5 · Rara 10 · Épica 20 · Lendária 40";
+var BOOSTER_ODDS_TEXT = "3 comuns, 2 raras e 1 especial (60% rara · 30% épica · 10% lendária)";
+var CARDS_BY_RARITY = {
+  comum: UNITS.filter((u) => u.rarity === "comum").map((u) => u.id),
+  rara: UNITS.filter((u) => u.rarity === "rara").map((u) => u.id),
+  epica: UNITS.filter((u) => u.rarity === "epica").map((u) => u.id),
+  lendaria: UNITS.filter((u) => u.rarity === "lendaria").map((u) => u.id)
+};
+function starterDeck() {
+  return ["faisca", "gatuno", "pedrinha", "asa", "broto", "escudeiro", "curandeira", "lobo", "urso", "garca"];
+}
+function validateDeck(deck, collection) {
+  if (!Array.isArray(deck))
+    return "Deck inválido.";
+  if (deck.length !== DECK_SIZE) {
+    return `O deck precisa ter ${DECK_SIZE} cartas (agora tem ${deck.length}).`;
+  }
+  const used = {};
+  for (const raw of deck) {
+    if (typeof raw !== "string" || !UNIT_BY_ID[raw])
+      return "Carta desconhecida no deck.";
+    used[raw] = (used[raw] ?? 0) + 1;
+    if (used[raw] > MAX_DECK_COPIES) {
+      return `Máximo de ${MAX_DECK_COPIES} cópias de ${UNIT_BY_ID[raw].name}.`;
+    }
+    if ((collection[raw] ?? 0) < used[raw]) {
+      return `Você não tem cópias suficientes de ${UNIT_BY_ID[raw].name}.`;
+    }
+  }
+  return null;
+}
+
+// src/tournament.ts
+var GROUP_SIZE = 8;
+var GROUP_ROUNDS = 7;
+var QUALIFY_PER_GROUP = 4;
+var LIVES = 3;
+var POINTS_WIN = 3;
+var POINTS_DRAW = 1;
+var MAX_LIVES_ROUNDS = 40;
+var BOT_NAMES = [
+  "Nina",
+  "Téo",
+  "Kaio",
+  "Lia",
+  "Rui",
+  "Bia",
+  "Davi",
+  "Cora",
+  "Ivo",
+  "Luna",
+  "Vito",
+  "Sara",
+  "Nino",
+  "Gabi",
+  "Pipo"
+];
+var BOT_AVATARS = ["\uD83E\uDD89", "\uD83D\uDC3A", "\uD83D\uDC3B", "\uD83D\uDC2F", "\uD83E\uDD81", "\uD83D\uDC38", "\uD83D\uDC19", "\uD83E\uDD84", "\uD83D\uDC32", "\uD83E\uDD16", "\uD83E\uDDD9", "\uD83E\uDD77", "\uD83E\uDDDD", "\uD83D\uDC51", "\uD83C\uDFAD"];
+function roundRobin(n) {
+  const ids = Array.from({ length: n }, (_, i) => i);
+  const rounds = [];
+  for (let r = 0;r < n - 1; r++) {
+    const pairs = [];
+    for (let i = 0;i < n / 2; i++)
+      pairs.push([ids[i], ids[n - 1 - i]]);
+    rounds.push(pairs);
+    const rest = ids.slice(1);
+    rest.unshift(rest.pop());
+    ids.splice(1, n - 1, ...rest);
+  }
+  return rounds;
+}
+function teamPower(team) {
+  return team.reduce((s, u) => s + unitPower(u), 0);
+}
+
+class Tournament {
+  seed;
+  rand;
+  match;
+  entrants;
+  human;
+  groups;
+  schedule;
+  phase = "grupos";
+  groupRound = 0;
+  livesRound = 0;
+  pairings = [];
+  finished = false;
+  placement = 0;
+  champion = null;
+  humanGroupWins = 0;
+  humanGroupDraws = 0;
+  humanLivesWins = 0;
+  humanQualified = false;
+  humanChampion = false;
+  humanGroupPos = 0;
+  nextUid = 1;
+  constructor(seed, profile, deck = null) {
+    this.seed = seed >>> 0;
+    this.rand = rng(this.seed);
+    this.match = new Match((this.seed ^ 1374496523) >>> 0, deck);
+    const activeClasses = CLASSES.filter((c) => this.match.rules.classes.includes(c.id));
+    const human = {
+      id: "voce",
+      name: profile.nickname || "Você",
+      avatar: profile.avatar || "\uD83E\uDD8A",
+      level: Math.max(1, profile.level || 1),
+      human: true,
+      team: [],
+      group: "A",
+      points: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      lives: 0,
+      alive: true,
+      placement: 0
+    };
+    const bots = BOT_NAMES.map((name, i) => {
+      const favClass = activeClasses[Math.floor(this.rand() * activeClasses.length)].id;
+      return {
+        id: "bot" + i,
+        name,
+        avatar: BOT_AVATARS[i],
+        level: 1 + Math.floor(this.rand() * 20),
+        human: false,
+        favClass,
+        botDeck: botDeckFor(this.match.rules, favClass, this.rand),
+        team: [],
+        group: "A",
+        points: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        lives: 0,
+        alive: true,
+        placement: 0
+      };
+    });
+    shuffle(bots, this.rand);
+    bots.forEach((b, i) => {
+      b.group = i < GROUP_SIZE - 1 ? "A" : "B";
+    });
+    this.human = human;
+    this.entrants = [human, ...bots];
+    this.groups = {
+      A: this.entrants.filter((e) => e.group === "A"),
+      B: this.entrants.filter((e) => e.group === "B")
+    };
+    this.schedule = { A: roundRobin(GROUP_SIZE), B: roundRobin(GROUP_SIZE) };
+  }
+  power(e) {
+    return teamPower(e.human ? this.match.human.field : e.team);
+  }
+  standing(g) {
+    return [...this.groups[g]].sort((a, b) => b.points - a.points || b.wins - a.wins || b.draws - a.draws || this.power(b) - this.power(a) || a.id.localeCompare(b.id));
+  }
+  livesStanding() {
+    const alive = this.entrants.filter((e) => e.alive);
+    return alive.sort((a, b) => b.lives - a.lives || this.power(b) - this.power(a) || a.id.localeCompare(b.id));
+  }
+  qualifiesInGroup(g) {
+    return this.standing(g).slice(0, QUALIFY_PER_GROUP);
+  }
+  humanOpponent() {
+    const pr = this.pairings.find(([a, b]) => a.human || b.human);
+    if (!pr)
+      return null;
+    return pr[0].human ? pr[1] : pr[0];
+  }
+  fightTeam(e) {
+    return e.ghost && e.ghost.round === this.match.round ? e.ghost.team : e.team;
+  }
+  applyGhost(ghost) {
+    if (!ghost || !Array.isArray(ghost.team) || ghost.team.length === 0)
+      return false;
+    const opp = this.humanOpponent();
+    if (!opp)
+      return false;
+    if (ghost.round !== this.match.round)
+      return false;
+    opp.ghost = {
+      nickname: String(ghost.nickname ?? "Jogador").slice(0, 16) || "Jogador",
+      avatar: typeof ghost.avatar === "string" && ghost.avatar ? ghost.avatar : "\uD83E\uDD8A",
+      level: Math.max(1, Math.min(99, Math.floor(Number(ghost.level) || 1))),
+      round: this.match.round,
+      team: ghost.team
+    };
+    return true;
+  }
+  humanGhost() {
+    const opp = this.humanOpponent();
+    if (!opp || !opp.ghost || opp.ghost.round !== this.match.round)
+      return null;
+    return opp.ghost;
+  }
+  startNextRound() {
+    if (this.finished)
+      return;
+    this.match.startRound();
+    const r = this.match.round;
+    for (const e of this.entrants) {
+      if (e.human)
+        continue;
+      if (this.phase === "vidas" && !e.alive)
+        continue;
+      e.team = botTeamFor(r, e.favClass, e.team, this.rand, () => this.nextUid++, this.match.rules, e.botDeck);
+    }
+    if (this.phase === "grupos") {
+      this.groupRound++;
+      const gi = this.groupRound - 1;
+      const pairs = [];
+      for (const g of ["A", "B"]) {
+        const list = this.groups[g];
+        for (const [i, j] of this.schedule[g][gi] ?? [])
+          pairs.push([list[i], list[j]]);
+      }
+      this.pairings = pairs;
+    } else if (this.phase === "vidas") {
+      this.livesRound++;
+      const others = this.entrants.filter((e) => e.alive && !e.human);
+      shuffle(others, this.rand);
+      const order = this.human.alive ? [this.human, ...others] : others;
+      if (order.length % 2 === 1)
+        order.pop();
+      const pairs = [];
+      for (let i = 0;i + 1 < order.length; i += 2)
+        pairs.push([order[i], order[i + 1]]);
+      this.pairings = pairs;
+    }
+    this.pairings = this.pairings.map(([a, b]) => b.human ? [b, a] : [a, b]);
+  }
+  resolveHumanFight() {
+    const phase = this.phase === "vidas" ? "vidas" : "grupos";
+    const notes = [];
+    let opponent = null;
+    let humanResult = null;
+    let pointsGained = 0;
+    let lifeLost = false;
+    for (const [a, b] of this.pairings) {
+      const teamA = a.human ? this.match.human.field : this.fightTeam(a);
+      const teamB = b.human ? this.match.human.field : this.fightTeam(b);
+      const seed = Math.floor(this.rand() * 4294967295) >>> 0;
+      const res = simulate(teamA, teamB, seed, this.match.round);
+      if (a.human) {
+        opponent = b;
+        humanResult = res;
+        if (phase === "grupos") {
+          pointsGained = res.winner === "a" ? POINTS_WIN : res.winner === "draw" ? POINTS_DRAW : 0;
+        } else if (res.winner === "b") {
+          lifeLost = true;
+        }
+      }
+      if (phase === "grupos") {
+        if (res.winner === "a") {
+          a.points += POINTS_WIN;
+          a.wins++;
+          b.losses++;
+        } else if (res.winner === "b") {
+          b.points += POINTS_WIN;
+          b.wins++;
+          a.losses++;
+        } else {
+          a.points += POINTS_DRAW;
+          b.points += POINTS_DRAW;
+          a.draws++;
+          b.draws++;
+        }
+        if (!a.human && !b.human) {
+          if (res.winner === "a")
+            notes.push(`Grupo ${a.group} · ${a.name} venceu ${b.name} (+${POINTS_WIN})`);
+          else if (res.winner === "b")
+            notes.push(`Grupo ${a.group} · ${b.name} venceu ${a.name} (+${POINTS_WIN})`);
+          else
+            notes.push(`Grupo ${a.group} · ${a.name} e ${b.name} empataram (+${POINTS_DRAW})`);
+        }
+      } else {
+        if (res.winner === "a")
+          b.lives = Math.max(0, b.lives - 1);
+        else if (res.winner === "b")
+          a.lives = Math.max(0, a.lives - 1);
+        if (res.winner !== "draw" && !a.human && !b.human) {
+          const w = res.winner === "a" ? a : b;
+          const l = res.winner === "a" ? b : a;
+          notes.push(`Vidas · ${w.name} venceu ${l.name} (${l.lives}❤)`);
+        }
+      }
+    }
+    if (phase === "grupos") {
+      if (humanResult) {
+        if (humanResult.winner === "a")
+          this.humanGroupWins++;
+        else if (humanResult.winner === "draw")
+          this.humanGroupDraws++;
+      }
+      if (this.groupRound >= GROUP_ROUNDS)
+        this.finishGroups(notes);
+    } else {
+      if (humanResult && humanResult.winner === "a")
+        this.humanLivesWins++;
+      const aliveAfter = this.entrants.filter((e) => e.alive && e.lives > 0);
+      const eliminatedNow = this.entrants.filter((e) => e.alive && e.lives <= 0).sort((a, b) => this.power(b) - this.power(a) || a.id.localeCompare(b.id));
+      eliminatedNow.forEach((e, i) => {
+        e.alive = false;
+        e.placement = aliveAfter.length + 1 + i;
+        notes.push(`${e.name} ficou sem vidas e saiu (#${e.placement})`);
+      });
+      if (!this.human.alive) {
+        this.finishTournament();
+      } else if (aliveAfter.length === 1) {
+        const champ = aliveAfter[0];
+        champ.placement = 1;
+        this.champion = champ;
+        this.finishTournament();
+      } else if (this.livesRound >= MAX_LIVES_ROUNDS) {
+        const alive = aliveAfter.sort((a, b) => b.lives - a.lives || this.power(b) - this.power(a));
+        alive.forEach((e, i) => {
+          e.placement = i + 1;
+          e.alive = false;
+        });
+        this.champion = alive[0] ?? null;
+        this.finishTournament();
+      }
+    }
+    const groupPos = this.human.group === "A" || this.human.group === "B" ? this.standing(this.human.group).indexOf(this.human) + 1 : 0;
+    return {
+      phase,
+      opponent,
+      result: humanResult,
+      notes,
+      pointsGained,
+      lifeLost,
+      finished: this.finished,
+      placement: this.human.placement,
+      humanPoints: this.human.points,
+      humanLives: this.human.lives,
+      qualified: this.humanQualified,
+      groupPosition: groupPos
+    };
+  }
+  finishGroups(notes) {
+    const qualified = [];
+    for (const g of ["A", "B"]) {
+      const rank = this.standing(g);
+      rank.forEach((e, i) => {
+        if (i < QUALIFY_PER_GROUP) {
+          e.lives = LIVES;
+          e.alive = true;
+          qualified.push(e);
+        } else {
+          e.alive = false;
+        }
+      });
+    }
+    const out = this.entrants.filter((e) => !qualified.includes(e));
+    out.sort((a, b) => b.points - a.points || b.wins - a.wins || b.draws - a.draws || this.power(b) - this.power(a) || a.id.localeCompare(b.id));
+    out.forEach((e, i) => {
+      e.placement = QUALIFY_PER_GROUP * 2 + 1 + i;
+    });
+    this.phase = "vidas";
+    this.livesRound = 0;
+    this.humanQualified = qualified.includes(this.human);
+    const champNote = this.standing(this.human.group).indexOf(this.human) + 1;
+    this.humanGroupPos = champNote;
+    if (this.humanQualified) {
+      notes.push(`Fim da fase de grupos: você ficou em #${champNote} do Grupo ${this.human.group} e passou! Fase de vidas: ${LIVES} ❤.`);
+    } else {
+      notes.push(`Fim da fase de grupos: você ficou em #${champNote} do Grupo ${this.human.group} e não passou.`);
+      this.finishTournament();
+    }
+  }
+  finishTournament() {
+    this.finished = true;
+    this.phase = "fim";
+    this.placement = this.human.placement || this.entrants.length;
+    this.humanChampion = this.champion === this.human;
+  }
+  humanSummary() {
+    return {
+      groupWins: this.humanGroupWins,
+      groupDraws: this.humanGroupDraws,
+      qualified: this.humanQualified,
+      livesWins: this.humanLivesWins,
+      champion: this.humanChampion
+    };
+  }
+  humanXp() {
+    return xpReward(this.humanSummary());
+  }
+  humanCoins() {
+    return coinReward(this.humanSummary());
+  }
+}
+
+// src/main.ts
+var root = document.getElementById("app");
+var SESSION_KEY = "ilhas_conta";
+var account = null;
+var sessionPin = "";
+var screen = "loading";
+var authMode = "criar";
+var authMsg = "";
+var busy = false;
+var form = { username: "", nickname: "", pin: "", avatar: AVATARS[0] };
+var profileMsg = "";
+var profileDraft = null;
+var tour = null;
+var match;
+var view = "recruit";
+var battle = null;
+var diary = [];
+var sel = null;
+var drag = null;
+var xpGained = 0;
+var coinsGained = 0;
+var levelUp = null;
+var saveState = "idle";
+var homeMsg = "";
+var collTab = "loja";
+var collMsg = "";
+var boosterReveal = null;
+var deckDraft = null;
+var loadStage = "loading";
+var loadTimer = null;
+var ghostLoading = false;
+function esc(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+}
+async function api(path, body) {
+  try {
+    const r = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: 'Servidor fora do ar. Rode "bun run server.ts".' } };
+  }
+}
+function hue(id) {
+  let h = 0;
+  for (let i = 0;i < id.length; i++)
+    h = (h * 31 + id.charCodeAt(i)) % 360;
+  return h;
+}
+function artHtml(unitId, icon, art) {
+  const base = art ?? unitId;
+  return `<div class="art" style="--h:${hue(unitId)}">
+    <span class="emoji">${icon}</span>
+    <img src="assets/units/${base}.png" alt="" loading="lazy" draggable="false" onerror="const s=this.getAttribute('src')||'';if(s.endsWith('.png'))this.src=s.replace(/\\.png$/,'.jpg');else if(s.endsWith('.jpg'))this.src=s.replace(/\\.jpg$/,'.webp');else this.remove()">
+  </div>`;
+}
+function keywordsHtml(kws) {
+  if (kws.length === 0)
+    return "";
+  return `<div class="kws">${kws.map((k) => `<span class="kw kw-${k}" title="${KEYWORD_TEXT[k]}">${KEYWORD_NAME[k]}</span>`).join("")}</div>`;
+}
+function classChip(id) {
+  if (!id)
+    return `<span class="cls cls-neutro" title="Neutro: não conta para sinergia de classe nem de raça">⚪ Neutro</span>`;
+  const c = CLASS_BY_ID[id];
+  return `<span class="cls cls-${c.id}" title="Classe ${c.name}">${c.icon} ${c.name}</span>`;
+}
+function raceChip(id) {
+  if (!id)
+    return "";
+  const r = RACE_BY_ID[id];
+  return `<span class="cls cls-${r.id}" title="Raça ${r.name}">${r.icon} ${r.name}</span>`;
+}
+function rarityChip(def) {
+  return `<span class="rar rar-${def.rarity}" title="Raridade ${RARITY_NAME[def.rarity]}">${RARITY_NAME[def.rarity]}</span>`;
+}
+function itemChips(ids) {
+  return ids.map((id) => {
+    const it = ITEM_BY_ID[id];
+    return `<span class="item-chip" title="${it.name}: ${it.desc}">${it.icon}</span>`;
+  }).join("");
+}
+function authHtml() {
+  const isCreate = authMode === "criar";
+  const avatars = AVATARS.map((a) => `<button type="button" class="avatar-opt ${form.avatar === a ? "on" : ""}" data-act="pick-avatar" data-v="${a}">${a}</button>`).join("");
+  return `<div class="auth-wrap">
+    <div class="brand big">
+      <span class="codename">codinome</span>
+      <b>ILHAS DO CÉU</b>
+      <span class="tag">protótipo</span>
+    </div>
+    <div class="auth-cols">
+      <div class="panel auth-card">
+        <div class="tabs">
+          <button type="button" class="tab ${authMode === "criar" ? "on" : ""}" data-act="auth-mode" data-v="criar">Criar conta</button>
+          <button type="button" class="tab ${authMode === "entrar" ? "on" : ""}" data-act="auth-mode" data-v="entrar">Entrar</button>
+        </div>
+        <div class="field"><label for="f-username">Nome de usuário</label>
+          <input id="f-username" maxlength="16" autocomplete="username" placeholder="ex: coruja_azul" value="${esc(form.username)}">
+        </div>
+        ${isCreate ? `<div class="field"><label for="f-nickname">Apelido (nickname)</label>
+          <input id="f-nickname" maxlength="16" placeholder="ex: Mestre das Nuvens" value="${esc(form.nickname)}">
+        </div>
+        <div class="field"><label>Avatar</label><div class="avatar-grid">${avatars}</div></div>` : ""}
+        <div class="field"><label for="f-pin">PIN (4 números)</label>
+          <input id="f-pin" maxlength="4" inputmode="numeric" type="password" placeholder="••••" value="${esc(form.pin)}">
+        </div>
+        ${authMsg ? `<div class="msg err">${esc(authMsg)}</div>` : ""}
+        <div class="actions">
+          <button class="btn primary bigbtn" data-act="auth-submit" ${busy ? "disabled" : ""}>${busy ? "Aguarde…" : isCreate ? "Criar conta" : "Entrar"}</button>
+        </div>
+        <p class="muted">${isCreate ? "O PIN de 4 números protege a conta neste computador." : "Digite seu usuário e PIN para voltar."}</p>
+      </div>
+      <div class="panel auth-card">
+        ${rulesHtml()}
+      </div>
+    </div>
+  </div>`;
+}
+function rulesHtml() {
+  return `<h2>Como é o torneio</h2>
+    <ol>
+      <li><b>16 jogadores</b>: Grupo A e Grupo B, com 8 em cada grupo.</li>
+      <li>Fase de grupos: todos lutam contra todos do mesmo grupo (7 rodadas). <b>Vitória = 3 pontos</b>, <b>empate = 1 ponto</b>, <b>derrota = 0</b>.</li>
+      <li>Os <b>4 melhores de cada grupo</b> passam para a <b>fase de vidas</b>.</li>
+      <li>Na fase de vidas cada um começa com <b>3 vidas</b>. Quem perde uma luta perde 1 vida.</li>
+      <li>O último com vidas é o <b>campeão</b>. Você ganha XP e <b>moedas</b> e sobe o nível da conta.</li>
+      <li>Antes da partida, o jogo sorteia <b>3 classes</b>, <b>3 raças</b> e <b>1 carta neutra</b>. A loja da partida vende só cartas do seu <b>deck</b> que obedecem a essas regras.</li>
+      <li>Use as <b>moedas</b> na loja para abrir <b>boosters de ${BOOSTER_SIZE} cartas</b> e monte seu <b>deck</b> com ${DECK_SIZE} cartas.</li>
+      <li>Cartas repetidas (além das ${MAX_DECK_COPIES} cópias do deck) viram <b>fragmentos</b>: ${FRAGMENTS_TEXT}. Na versão futura, os fragmentos vão trocar por itens.</li>
+      <li><b>Partidas assíncronas</b>: ao lutar, seu time fica salvo. Outros jogadores podem enfrentar esse time depois, e você pode enfrentar o time salvo deles. Se não houver time salvo para a rodada, você luta contra um robô.</li>
+    </ol>`;
+}
+function totalFragments(a) {
+  return RARITY_ORDER.reduce((s, r) => s + (a.fragments?.[r] ?? 0), 0);
+}
+function fragmentsHtml(a) {
+  return RARITY_ORDER.map((r) => {
+    return `<div class="frag-chip rar-${r}" title="Cada cópia repetida desta raridade vira ${FRAGMENTS_PER_RARITY[r]} fragmentos">
+      <span class="rar rar-${r}">${RARITY_NAME[r]}</span>
+      <b>\uD83D\uDC8E ${a.fragments?.[r] ?? 0}</b>
+      <small>+${FRAGMENTS_PER_RARITY[r]} por repetida</small>
+    </div>`;
+  }).join("");
+}
+function historyHtml(history) {
+  if (!history || history.length === 0) {
+    return `<p class="muted">Você ainda não jogou nenhum torneio. Aperte “Jogar” para começar.</p>`;
+  }
+  const rows = history.map((h) => {
+    const d = new Date(h.at);
+    const date = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const place = h.champion ? "\uD83C\uDFC6 #1" : `#${h.placement}`;
+    const phase = h.qualified ? `Fase de vidas${h.livesWins ? ` · ${h.livesWins}V` : ""}` : "Saiu nos grupos";
+    return `<tr class="${h.champion ? "me" : ""}">
+        <td>${esc(date)}</td><td><b>${esc(place)}</b></td><td>${h.groupWins}V ${h.groupDraws}E</td>
+        <td>${esc(phase)}</td><td>+${h.xp} XP</td><td>+${h.coins} \uD83E\uDE99</td></tr>`;
+  }).join("");
+  return `<div class="hist-wrap"><table class="tb"><thead><tr><th>Data</th><th>Colocação</th><th>Grupos</th><th>Fase</th><th>XP</th><th>Moedas</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function brandHtml() {
+  return `<div class="brand">
+    <span class="codename">codinome</span>
+    <b>ILHAS DO CÉU</b>
+    <span class="tag">protótipo</span>
+  </div>`;
+}
+function homeHtml() {
+  const a = account;
+  const prog = levelProgress(a.xp);
+  const draft = profileDraft ?? { nickname: a.nickname, avatar: a.avatar };
+  const avatars = AVATARS.map((av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${av}</button>`).join("");
+  const deckErr = validateDeck(a.deck, a.collection);
+  return `<header>
+    ${brandHtml()}
+    <div class="hstats">
+      <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span>
+      <span class="pill pill-frag">\uD83D\uDC8E <b>${totalFragments(a)}</b> fragmentos</span>
+    </div>
+  </header>
+  <div class="home-wrap">
+    <section class="panel profile-card">
+      <div class="big-avatar">${a.avatar}</div>
+      <div class="profile-info">
+        <h1>${esc(a.nickname)}</h1>
+        <div class="uname">@${esc(a.username)}</div>
+        <div class="lvl-row"><span class="lvl-badge">Nível ${prog.level}</span><span class="muted">${a.xp} XP</span></div>
+        <div class="xpbar"><i style="width:${Math.min(100, prog.cur / prog.need * 100)}%"></i></div>
+        <div class="muted">${prog.cur} / ${prog.need} XP para o nível ${prog.level + 1}</div>
+        <div class="stats-row">
+          <div class="stat"><b>${a.wins}</b><span>títulos</span></div>
+          <div class="stat"><b>${a.tournaments}</b><span>torneios</span></div>
+          <div class="stat"><b>${a.coins}</b><span>moedas</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel play-panel">
+      <button class="btn primary bigbtn" data-act="play" ${deckErr ? "disabled" : ""}>▶ Jogar</button>
+      <p class="muted">Torneio com 16 jogadores: Grupos A e B (8 cada) → fase de vidas (3 ❤).</p>
+      <div class="home-menu">
+        <button class="btn" data-act="open-coll" data-v="loja">\uD83D\uDECD️ Loja de boosters</button>
+        <button class="btn" data-act="open-coll" data-v="deck">\uD83C\uDCCF Editar deck (${a.deck.length}/${DECK_SIZE})</button>
+      </div>
+      ${deckErr ? `<div class="msg err">Deck inválido: ${esc(deckErr)}</div>` : ""}
+      ${homeMsg ? `<div class="msg ${homeMsg.startsWith("ok:") ? "ok" : "err"}">${esc(homeMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
+    </section>
+    <section class="panel">
+      <h2>Editar perfil</h2>
+      <div class="field"><label for="p-nickname">Apelido</label>
+        <input id="p-nickname" maxlength="16" value="${esc(draft.nickname)}">
+      </div>
+      <div class="field"><label>Avatar</label><div class="avatar-grid">${avatars}</div></div>
+      ${profileMsg ? `<div class="msg ${profileMsg.startsWith("ok:") ? "ok" : "err"}">${esc(profileMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
+      <div class="actions">
+        <button class="btn" data-act="save-profile" ${busy ? "disabled" : ""}>Salvar perfil</button>
+        <button class="btn" data-act="logout">Sair</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Fragmentos <small>cópias repetidas viram fragmentos</small></h2>
+      <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta para o deck. A cópia repetida vira fragmentos da raridade dela. Na versão futura, os fragmentos vão trocar por itens.</p>
+      <div class="frag-row">${fragmentsHtml(a)}</div>
+    </section>
+    <section class="panel">
+      <h2>Histórico de partidas <small>últimas ${a.history.length} partidas</small></h2>
+      ${historyHtml(a.history)}
+    </section>
+    <section class="panel">
+      ${rulesHtml()}
+    </section>
+  </div>`;
+}
+function enterAccount(acc, pin) {
+  account = acc;
+  sessionPin = pin;
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ username: acc.username, pin }));
+  } catch {}
+  form = { username: "", nickname: "", pin: "", avatar: AVATARS[0] };
+  authMsg = "";
+  profileMsg = "";
+  profileDraft = null;
+  homeMsg = "";
+  collMsg = "";
+  boosterReveal = null;
+  deckDraft = null;
+  screen = "home";
+  render();
+}
+async function submitAuth() {
+  if (busy)
+    return;
+  const username = form.username.trim();
+  const pin = form.pin.trim();
+  if (authMode === "criar") {
+    const nickname = form.nickname.trim();
+    const err = validateUsername(username) ?? validateNickname(nickname) ?? validatePin(pin);
+    if (err) {
+      authMsg = err;
+      render();
+      return;
+    }
+    busy = true;
+    authMsg = "";
+    render();
+    const res = await api("/api/account", { username, nickname, avatar: form.avatar, pin });
+    busy = false;
+    if (!res.ok) {
+      authMsg = String(res.data.error ?? "Não deu para criar a conta.");
+      render();
+      return;
+    }
+    enterAccount(res.data, pin);
+  } else {
+    if (!username || !pin) {
+      authMsg = "Digite o usuário e o PIN.";
+      render();
+      return;
+    }
+    busy = true;
+    authMsg = "";
+    render();
+    const res = await api("/api/login", { username, pin });
+    busy = false;
+    if (!res.ok) {
+      authMsg = String(res.data.error ?? "Usuário ou PIN errado.");
+      render();
+      return;
+    }
+    enterAccount(res.data, pin);
+  }
+}
+async function saveProfile() {
+  if (!account || busy)
+    return;
+  const draft = profileDraft ?? { nickname: account.nickname, avatar: account.avatar };
+  const err = validateNickname(draft.nickname);
+  if (err) {
+    profileMsg = "err:" + err;
+    render();
+    return;
+  }
+  busy = true;
+  render();
+  const res = await api("/api/account/profile", {
+    username: account.username,
+    pin: sessionPin,
+    nickname: draft.nickname.trim(),
+    avatar: draft.avatar
+  });
+  busy = false;
+  if (!res.ok) {
+    profileMsg = "err:" + String(res.data.error ?? "Não deu para salvar.");
+    render();
+    return;
+  }
+  account = res.data;
+  profileDraft = null;
+  profileMsg = "ok:Perfil salvo.";
+  render();
+}
+function logout() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {}
+  account = null;
+  sessionPin = "";
+  tour = null;
+  battle = null;
+  boosterReveal = null;
+  deckDraft = null;
+  homeMsg = "";
+  collMsg = "";
+  screen = "auth";
+  authMode = "entrar";
+  authMsg = "";
+  profileMsg = "";
+  render();
+}
+function play() {
+  if (!account)
+    return;
+  const err = validateDeck(account.deck, account.collection);
+  if (err) {
+    homeMsg = "err:" + err;
+    screen = "home";
+    render();
+    return;
+  }
+  stopTimer();
+  if (loadTimer !== null) {
+    clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+  homeMsg = "";
+  tour = new Tournament((Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, {
+    nickname: account.nickname,
+    avatar: account.avatar,
+    level: account.level
+  }, account.deck);
+  match = tour.match;
+  diary = [];
+  battle = null;
+  sel = null;
+  drag = null;
+  xpGained = 0;
+  coinsGained = 0;
+  levelUp = null;
+  saveState = "idle";
+  ghostLoading = false;
+  view = "tload";
+  loadStage = "loading";
+  screen = "game";
+  render();
+  loadTimer = window.setTimeout(() => {
+    loadTimer = null;
+    loadStage = "ready";
+    if (screen === "game" && view === "tload")
+      render();
+  }, 1700);
+}
+function enterTournament() {
+  if (!tour || view !== "tload" || loadStage !== "ready")
+    return;
+  tour.startNextRound();
+  view = "recruit";
+  render();
+  loadGhost();
+}
+async function loadGhost() {
+  if (!account || !tour)
+    return;
+  const t = tour;
+  ghostLoading = true;
+  render();
+  const res = await api("/api/teams/opponent", {
+    username: account.username,
+    pin: sessionPin,
+    round: t.match.round
+  });
+  if (tour !== t)
+    return;
+  if (res.ok && res.data.team)
+    t.applyGhost(res.data.team);
+  ghostLoading = false;
+  if (screen === "game" && view === "recruit")
+    render();
+}
+async function submitTeam() {
+  if (!account || !tour)
+    return;
+  const team = tour.match.human.field;
+  if (!team || team.length === 0)
+    return;
+  await api("/api/teams/submit", {
+    username: account.username,
+    pin: sessionPin,
+    round: tour.match.round,
+    team
+  });
+}
+async function saveResult() {
+  if (!account || !tour)
+    return;
+  const gained = tour.humanXp();
+  const coins = tour.humanCoins();
+  const won = tour.humanChampion;
+  xpGained = gained;
+  coinsGained = coins;
+  saveState = "saving";
+  const before = account.level;
+  const res = await api("/api/account/result", {
+    username: account.username,
+    pin: sessionPin,
+    summary: tour.humanSummary(),
+    placement: tour.placement
+  });
+  const saved = res.data.account;
+  if (res.ok && saved && saved.username) {
+    account = saved;
+    levelUp = account.level > before ? account.level : null;
+    saveState = "saved";
+  } else {
+    saveState = "error";
+  }
+  if (screen === "game" && view === "end")
+    render();
+}
+function headerHtml() {
+  const t = tour;
+  const h = t.human;
+  const acc = account;
+  let phasePill;
+  if (t.phase === "grupos") {
+    phasePill = `<span class="pill">Grupo ${h.group} · R${t.groupRound}/${GROUP_ROUNDS}</span><span class="pill pill-pts">\uD83C\uDFC5 <b>${h.points}</b> pts</span>`;
+  } else if (t.phase === "vidas") {
+    phasePill = `<span class="pill">Fase de vidas · R${t.livesRound}</span><span class="pill pill-heart">❤ <b>${h.lives}</b> vidas</span>`;
+  } else {
+    phasePill = `<span class="pill">Torneio encerrado</span>`;
+  }
+  return `<header>
+    ${brandHtml()}
+    <div class="hstats">
+      ${acc ? `<span class="pill pill-user">${acc.avatar} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
+      ${phasePill}
+      <span class="pill">Rodada <b>${match.round}</b></span>
+      <span class="pill">Loja Nv <b>${shopLevel(match.round)}</b></span>
+      <span class="pill pill-gold">\uD83E\uDE99 <b>${match.gold}</b></span>
+    </div>
+  </header>`;
+}
+function opponentBarHtml() {
+  const t = tour;
+  const h = t.human;
+  const opp = t.humanOpponent();
+  const ghost = t.humanGhost();
+  const phaseTxt = t.phase === "grupos" ? `Grupo ${h.group} · Rodada ${t.groupRound} de ${GROUP_ROUNDS}` : `Fase de vidas · Rodada ${t.livesRound}`;
+  const myTxt = t.phase === "grupos" ? `${h.points} pts · ${h.wins}V ${h.draws}E ${h.losses}D` : `${h.lives} ❤ de ${LIVES}`;
+  const oppTxt = opp ? t.phase === "grupos" ? `${opp.points} pts` : `${opp.lives} ❤` : "";
+  return `<div class="opp-bar">
+    <span class="pill">${phaseTxt}</span>
+    <span class="pill pill-me">${account?.avatar ?? "\uD83D\uDE42"} <b>${esc(h.name)}</b> · ${myTxt}</span>
+    ${ghostLoading ? `<span class="pill pill-foe">\uD83C\uDF10 Buscando adversário…</span>` : ghost ? `<span class="pill pill-foe">vs ${ghost.avatar} <b>${esc(ghost.nickname)}</b> · \uD83C\uDF10 time de jogador</span>` : opp ? `<span class="pill pill-foe">vs ${opp.avatar} <b>${esc(opp.name)}</b>${oppTxt ? ` · ${oppTxt}` : ""}</span>` : `<span class="pill">Você descansa nesta rodada</span>`}
+  </div>`;
+}
+function tournamentHtml() {
+  const t = tour;
+  if (!t)
+    return "";
+  if (t.phase === "grupos") {
+    const table = (g) => {
+      const rank = t.standing(g);
+      const rows = rank.map((e, i) => `<tr class="${e.human ? "me" : ""} ${i < QUALIFY_PER_GROUP ? "qual" : ""}">
+            <td>${i + 1}</td><td class="tn">${e.avatar} ${esc(e.name)}</td><td>${e.wins}</td><td>${e.draws}</td><td>${e.losses}</td><td><b>${e.points}</b></td></tr>`).join("");
+      return `<div class="grp"><h3 class="syn-sub">Grupo ${g} <small>top ${QUALIFY_PER_GROUP} passam</small></h3>
+        <table class="tb"><thead><tr><th>#</th><th>Participante</th><th>V</th><th>E</th><th>D</th><th>Pts</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    };
+    return `<section class="panel">
+      <h2>Torneio <small>vitória 3 pts · empate 1 pt · derrota 0</small></h2>
+      ${table("A")}${table("B")}
+    </section>`;
+  }
+  if (t.phase === "vidas") {
+    const alive = t.livesStanding();
+    const rows = alive.map((e, i) => `<tr class="${e.human ? "me" : ""}">
+          <td>${i + 1}</td><td class="tn">${e.avatar} ${esc(e.name)}</td><td>${"❤".repeat(e.lives)}</td></tr>`).join("");
+    const out = t.entrants.filter((e) => !e.alive && e.placement >= 2 && e.placement <= QUALIFY_PER_GROUP * 2).sort((a, b) => b.placement - a.placement);
+    const outRows = out.map((e) => `<tr class="out"><td>#${e.placement}</td><td class="tn">${e.avatar} ${esc(e.name)}</td></tr>`).join("");
+    return `<section class="panel">
+      <h2>Fase de vidas <small>${LIVES} vidas cada · quem perde perde 1 vida</small></h2>
+      <table class="tb"><thead><tr><th>#</th><th>Participante</th><th>Vidas</th></tr></thead><tbody>${rows}</tbody></table>
+      ${outRows ? `<h3 class="syn-sub">Eliminados</h3><table class="tb"><tbody>${outRows}</tbody></table>` : ""}
+    </section>`;
+  }
+  return "";
+}
+function shopCardHtml(i) {
+  const id = match.shop[i];
+  if (!id)
+    return `<div class="card empty"><span class="empty-txt">vendido</span></div>`;
+  const def = UNIT_BY_ID[id];
+  const can = match.canBuy(i);
+  return `<div class="card draggable rar-${def.rarity}" draggable="true" data-drag="shop" data-i="${i}">
+    ${artHtml(id, def.icon, def.art)}
+    <div class="cname">${def.name}</div>
+    <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(def.cls)}${raceChip(def.race)}</div>
+    <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+    ${keywordsHtml(def.keywords)}
+    <button class="btn buy" data-act="buy" data-i="${i}" ${can ? "" : "disabled"}>Comprar \uD83E\uDE99${def.cost}</button>
+  </div>`;
+}
+function fieldHtml() {
+  const cards = [];
+  const field = match.human.field;
+  for (let i = 0;i < FIELD_SIZE; i++) {
+    const inst = field[i];
+    const selCls = sel?.kind === "field" && sel.index === i ? " selected" : "";
+    if (!inst) {
+      cards.push(`<div class="card empty slot${selCls}" data-act="slot" data-drop="field" data-i="${i}">
+        <span class="pos">${i + 1}</span><span class="empty-txt">vazio</span>
+      </div>`);
+      continue;
+    }
+    const def = UNIT_BY_ID[inst.unitId];
+    const f = makeFighter(inst);
+    cards.push(`<div class="card onfield draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="field" data-drop="field" data-i="${i}" data-act="pick-field">
+      <span class="pos">${i + 1}</span>
+      ${artHtml(inst.unitId, def.icon, def.art)}
+      <div class="cname">${def.name}${inst.stars > 1 ? ` <span class="stars">${"★".repeat(inst.stars)}</span>` : ""}</div>
+      <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
+      <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+      ${keywordsHtml(f.keywords)}
+      ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
+      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender \uD83E\uDE99${SELL_GOLD}</button>
+    </div>`);
+  }
+  return cards.join("");
+}
+function handCardHtml(inst, i) {
+  const def = UNIT_BY_ID[inst.unitId];
+  const f = makeFighter(inst);
+  const selCls = sel?.kind === "hand" && sel.index === i ? " selected" : "";
+  return `<div class="card onhand draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="hand" data-i="${i}" data-act="pick-hand">
+    ${artHtml(inst.unitId, def.icon, def.art)}
+    <div class="cname">${def.name}${inst.stars > 1 ? ` <span class="stars">${"★".repeat(inst.stars)}</span>` : ""}</div>
+    <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
+    <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+    ${keywordsHtml(f.keywords)}
+    ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
+    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender \uD83E\uDE99${SELL_GOLD}</button>
+  </div>`;
+}
+function handHtml() {
+  const cards = [];
+  for (let i = 0;i < HAND_SIZE; i++) {
+    const inst = match.hand[i];
+    if (inst)
+      cards.push(handCardHtml(inst, i));
+    else
+      cards.push(`<div class="card empty"><span class="empty-txt">mão vazia</span></div>`);
+  }
+  return cards.join("");
+}
+function itemsHtml() {
+  if (match.items.length === 0) {
+    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
+  }
+  return match.items.map((id, i) => {
+    const it = ITEM_BY_ID[id];
+    const selCls = sel?.kind === "item" && sel.index === i ? " selected" : "";
+    return `<div class="item-card draggable${selCls}" draggable="true" data-drag="item" data-i="${i}" data-act="pick-item">
+        <div class="item-top"><span class="item-icon">${it.icon}</span><b>${it.name}</b></div>
+        <div class="item-desc">${it.desc}</div>
+      </div>`;
+  }).join("");
+}
+function synergyHtml() {
+  const syn = synergiesFor(match.human.field);
+  const row = (s) => {
+    const tiers = s.tiers.map((t, k) => `<div class="syn-tier ${s.tier >= k ? "on" : ""}"><b>${t.need}</b> — ${t.text}</div>`).join("");
+    const goal = s.tier >= 0 ? s.tiers[1].need : s.tiers[0].need;
+    return `<div class="syn ${s.tier >= 0 ? "on" : ""}">
+      <div class="syn-head"><span class="cls cls-${s.id}" title="${s.kind === "classe" ? "Classe" : "Raça"} ${s.name}">${s.icon} ${s.name}</span><span class="syn-count">${s.count}/${goal}</span></div>
+      ${tiers}
+    </div>`;
+  };
+  const classes = syn.filter((s) => s.kind === "classe").map(row).join("");
+  const races = syn.filter((s) => s.kind === "raca").map(row).join("");
+  return `<section class="panel">
+    <h2>Sinergias <small>unidades no campo</small></h2>
+    <h3 class="syn-sub">Classes</h3>
+    <div class="syn-list">${classes}</div>
+    <h3 class="syn-sub">Raças</h3>
+    <div class="syn-list">${races}</div>
+  </section>`;
+}
+function helperHtml() {
+  const ids = UNITS.map((u) => u.id).join(", ");
+  const kws = Object.keys(KEYWORD_TEXT).map((k) => `<li><b>${KEYWORD_NAME[k]}</b> — ${KEYWORD_TEXT[k].split("—")[1].trim()}</li>`).join("");
+  const r = match.rules;
+  const ruleCls = CLASSES.filter((c) => r.classes.includes(c.id)).map((c) => `<span class="cls cls-${c.id}">${c.icon} ${c.name}</span>`).join("");
+  const ruleRaces = RACES.filter((x) => r.races.includes(x.id)).map((x) => `<span class="cls cls-${x.id}">${x.icon} ${x.name}</span>`).join("");
+  const ndef = UNIT_BY_ID[r.neutralId];
+  const rulesPanel = `<section class="panel">
+    <h2>Regras da partida <small>3 classes · 3 raças · 1 neutra</small></h2>
+    <div class="chips-line">${ruleCls}</div>
+    <div class="chips-line">${ruleRaces}</div>
+    <div class="chips-line"><span class="cls cls-neutro">${ndef.icon} ${ndef.name}</span></div>
+    <p class="muted">A loja vende só cartas do seu deck que obedecem a estas regras.</p>
+  </section>`;
+  return `<aside class="side">
+    ${tournamentHtml()}
+    ${rulesPanel}
+    ${synergyHtml()}
+    <section class="panel">
+      <h2>Como jogar</h2>
+      <ol>
+        <li>Comece com \uD83E\uDE993. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${REFRESH_COST}.</li>
+        <li>Arraste cartas da mão para o <b>campo</b> (6 espaços) e ordene como quiser. Atacam da esquerda para a direita.</li>
+        <li>3 cópias iguais viram uma unidade ★ e dão um item: \uD83C\uDFAD <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>Arraste o item para uma unidade do campo para equipar.</li>
+        <li>Venda qualquer carta por \uD83E\uDE99${SELL_GOLD}.</li>
+        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O <b>Mercenário</b> é neutro: não conta para sinergia.</li>
+        <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
+        <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “\uD83C\uDF10 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
+      </ol>
+      <h2>Palavras-chave</h2>
+      <ul>${kws}</ul>
+    </section>
+    <section class="panel">
+      <h2>Diário</h2>
+      <div class="diary">${diary.length ? diary.map((n) => `<div>${n}</div>`).join("") : '<div class="muted">As lutas dos robôs aparecem aqui.</div>'}</div>
+    </section>
+    <section class="panel">
+      <h2>Suas artes</h2>
+      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 9:16). Sem arte, aparece o emoji.</p>
+      <p class="ids">${ids}</p>
+    </section>
+  </aside>`;
+}
+function recruitHtml() {
+  return `${headerHtml()}
+  <div class="layout">
+    <main>
+      <section class="panel">
+        ${opponentBarHtml()}
+        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
+        <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
+        <div class="actions">
+          <button class="btn" data-act="refresh" ${match.gold >= REFRESH_COST ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${REFRESH_COST}.">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${REFRESH_COST}</button>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Seu campo <small>6 espaços · atacam da esquerda para a direita (1 → 6)</small></h2>
+        <div class="field-row" data-drop="field" data-i="${FIELD_SIZE}">${fieldHtml()}</div>
+        <div class="actions">
+          <button class="btn primary" data-act="fight" ${ghostLoading ? "disabled" : ""}>Pronto — Lutar! ⚔</button>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Sua mão <small>6 espaços · arraste para o campo, ou toque na carta e depois no espaço</small></h2>
+        <div class="hand-row" data-drop="hand">${handHtml()}</div>
+      </section>
+      <section class="panel">
+        <h2>Itens <small>arraste para uma unidade do campo, ou toque no item e depois na unidade</small></h2>
+        <div class="items-row">${itemsHtml()}</div>
+      </section>
+    </main>
+    ${helperHtml()}
+  </div>`;
+}
+function hpPct(f) {
+  if (f.maxHp <= 0)
+    return 0;
+  return Math.max(0, Math.min(100, Math.max(0, f.hp) / f.maxHp * 100));
+}
+function fighterHtml(side, f) {
+  const dead = f.hp <= 0;
+  const status = [f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : ""].join("");
+  return `<div class="bfighter ${dead ? "dead" : ""}" id="bf-${side}-${f.uid}">
+    ${artHtml(f.unitId, f.icon, f.art)}
+    <div class="hpbar"><i style="width:${hpPct(f)}%"></i></div>
+    <div class="cname">${f.name}${f.stars > 1 ? ` <span class="stars">${"★".repeat(f.stars)}</span>` : ""}</div>
+    <div class="cmeta">${classChip(f.cls)}${raceChip(f.race)}${itemChips(f.items)}</div>
+    <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ <span class="hp-val">${Math.max(0, f.hp)}</span></span></div>
+    <div class="escudo-slot">${status}</div>
+  </div>`;
+}
+function battleHtml() {
+  if (!battle)
+    return "";
+  const b = battle;
+  const listA = b.result.startA;
+  const listB = b.result.startB;
+  const empty = `<div class="bfighter empty"><span class="empty-txt">sem unidades</span></div>`;
+  return `${headerHtml()}
+  <div class="overlay">
+    <div class="overlay-card">
+      <div class="bhead">
+        <span class="side-name foe-name">${b.opponent}</span>
+        <span class="vs">vs</span>
+        <span class="side-name you-name">${account?.avatar ?? ""} ${esc(tour?.human.name ?? "Você")}</span>
+      </div>
+      <div class="bteam" id="team-b">${listB.length ? listB.map((f) => fighterHtml("b", f)).join("") : empty}</div>
+      <div class="log" id="battle-log"><div class="muted">A luta começa…</div></div>
+      <div class="bteam" id="team-a">${listA.length ? listA.map((f) => fighterHtml("a", f)).join("") : empty}</div>
+      <div class="bresult-slot" id="battle-result"></div>
+      <div class="actions" id="battle-actions">
+        <button class="btn" data-act="skip">Pular animação</button>
+      </div>
+    </div>
+  </div>`;
+}
+function statusesHtml(f) {
+  return f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
+}
+function updateFighter(side, f) {
+  const el = document.getElementById(`bf-${side}-${f.uid}`);
+  if (!el)
+    return;
+  el.classList.toggle("dead", f.hp <= 0);
+  const val = el.querySelector(".hp-val");
+  if (val)
+    val.textContent = String(Math.max(0, f.hp));
+  const bar = el.querySelector(".hpbar i");
+  if (bar)
+    bar.style.width = `${hpPct(f)}%`;
+  const slot = el.querySelector(".escudo-slot");
+  if (slot)
+    slot.innerHTML = statusesHtml(f);
+}
+function pulse(el, cls, ms) {
+  el.classList.remove(cls);
+  el.offsetWidth;
+  el.classList.add(cls);
+  window.setTimeout(() => el.classList.remove(cls), ms);
+}
+function floatText(el, text, cls) {
+  el.querySelectorAll(".float").forEach((n) => n.remove());
+  const s = document.createElement("span");
+  s.className = `float ${cls}`;
+  s.textContent = text;
+  el.appendChild(s);
+  window.setTimeout(() => s.remove(), 720);
+}
+function updateLog() {
+  if (!battle)
+    return;
+  const el = document.getElementById("battle-log");
+  if (!el)
+    return;
+  const lines = battle.result.steps.slice(Math.max(0, battle.step - 5), battle.step + 1).map((s) => `<div>${s.text}</div>`).join("");
+  el.innerHTML = lines || '<div class="muted">A luta começa…</div>';
+  if (battle.done)
+    el.classList.add("done");
+}
+function applyStep(idx) {
+  if (!battle)
+    return;
+  const st = battle.result.steps[idx];
+  if (!st)
+    return;
+  for (const f of st.a)
+    updateFighter("a", f);
+  for (const f of st.b)
+    updateFighter("b", f);
+  const h = st.hit;
+  const atkEl = document.getElementById(`bf-${h.side}-${h.attacker}`);
+  const tgtSide = h.side === "a" ? "b" : "a";
+  const tgtEl = document.getElementById(`bf-${tgtSide}-${h.target}`);
+  if (atkEl) {
+    pulse(atkEl, h.side === "a" ? "lunge-a" : "lunge-b", 340);
+    if (h.healed > 0)
+      floatText(atkEl, `+${h.healed}`, "heal");
+  }
+  if (tgtEl) {
+    tgtEl.classList.remove("blocked");
+    if (h.blocked)
+      tgtEl.classList.add("blocked");
+    pulse(tgtEl, "hit", 340);
+    if (h.blocked) {
+      floatText(tgtEl, "escudo!", "block");
+      window.setTimeout(() => tgtEl.classList.remove("blocked"), 340);
+    } else {
+      floatText(tgtEl, `-${h.damage}`, "dmg");
+    }
+  }
+  updateLog();
+}
+function showResult() {
+  if (!battle)
+    return;
+  const resEl = document.getElementById("battle-result");
+  if (resEl) {
+    const cls = battle.result.winner === "a" ? "win" : battle.result.winner === "b" ? "lose" : "drawres";
+    resEl.innerHTML = `<h2 class="result ${cls}">${battle.label}</h2>`;
+  }
+  const actEl = document.getElementById("battle-actions");
+  if (actEl)
+    actEl.innerHTML = `<button class="btn primary" data-act="continue">Continuar</button>`;
+}
+function endHtml() {
+  const t = tour;
+  const place = t.placement;
+  const champion = t.champion;
+  const title = place === 1 ? "Campeão do torneio! \uD83C\uDFC6" : `Você ficou em #${place} de 16`;
+  const sub = place === 1 ? `Você foi o último de pé na fase de vidas. Grupo: ${t.humanGroupWins}V ${t.humanGroupDraws}E. Fase de vidas: ${t.humanLivesWins} vitórias.` : t.humanQualified ? `Você passou pela fase de grupos (${t.humanGroupWins}V ${t.humanGroupDraws}E, ${t.human.points} pts) e caiu na fase de vidas.` : `Você não passou da fase de grupos (${t.humanGroupWins}V ${t.humanGroupDraws}E, ${t.human.points} pts, #${t.humanGroupPos} do Grupo ${t.human.group}).`;
+  const xpText = saveState === "saved" ? `+${xpGained} XP${levelUp ? ` · Subiu para o nível ${levelUp}!` : ""}` : saveState === "saving" ? `+${xpGained} XP (salvando…)` : saveState === "error" ? `+${xpGained} XP (não deu para salvar no servidor)` : "";
+  const summary = diary.map((n) => `<div>${n}</div>`).join("");
+  return `${headerHtml()}
+  <div class="overlay">
+    <div class="overlay-card end-card">
+      <h1>${title}</h1>
+      <p>${sub}</p>
+      ${champion && !champion.human ? `<p>Campeão: ${champion.avatar} <b>${esc(champion.name)}</b></p>` : ""}
+      ${xpText ? `<p class="xp-gain">${xpText}</p>` : ""}
+      ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">\uD83E\uDE99 +${coinsGained} moedas para a loja de boosters</p>` : ""}
+      <div class="diary">${summary}</div>
+      <div class="actions">
+        <button class="btn primary" data-act="play">Jogar de novo</button>
+        <button class="btn" data-act="home">Voltar ao início</button>
+      </div>
+    </div>
+  </div>`;
+}
+function collectionCardHtml(def, owned) {
+  return `<div class="card coll-card rar-${def.rarity} ${owned > 0 ? "owned" : "missing"}">
+    ${artHtml(def.id, def.icon, def.art)}
+    <div class="cname">${def.name}</div>
+    <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
+    <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+    <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+    <div class="own-count">${owned > 0 ? `x${owned} na coleção` : "não tem"}</div>
+  </div>`;
+}
+function deckPickerHtml(a, draft) {
+  const owned = UNITS.filter((u) => (a.collection[u.id] ?? 0) > 0).sort((x, y) => x.cost - y.cost || x.name.localeCompare(y.name));
+  return owned.map((def) => {
+    const inDeck = draft.filter((id) => id === def.id).length;
+    const have = a.collection[def.id] ?? 0;
+    const max = Math.min(have, MAX_DECK_COPIES);
+    const addOff = inDeck >= max || draft.length >= DECK_SIZE;
+    return `<div class="card coll-card rar-${def.rarity} owned">
+        ${artHtml(def.id, def.icon, def.art)}
+        <div class="cname">${def.name}</div>
+        <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
+        <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+        <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+        <div class="own-count">tem ${have} · no deck <b>${inDeck}</b></div>
+        <div class="deck-btns">
+          <button class="btn tiny" data-act="deck-remove" data-v="${def.id}" ${inDeck <= 0 ? "disabled" : ""}>−</button>
+          <button class="btn tiny" data-act="deck-add" data-v="${def.id}" ${addOff ? "disabled" : ""}>+</button>
+        </div>
+      </div>`;
+  }).join("");
+}
+function deckSlotsHtml(draft) {
+  const parts = [];
+  for (let i = 0;i < DECK_SIZE; i++) {
+    const id = draft[i];
+    if (!id) {
+      parts.push(`<div class="deck-slot empty">vazio</div>`);
+      continue;
+    }
+    const def = UNIT_BY_ID[id];
+    parts.push(`<div class="deck-slot rar-${def.rarity}" title="${def.name}">${def.icon} ${def.name}</div>`);
+  }
+  return parts.join("");
+}
+function boosterRevealHtml(a) {
+  const rv = boosterReveal;
+  const cards = rv.cards.map((id, i) => {
+    const def = UNIT_BY_ID[id];
+    const frag = rv.fragmentsGained[i] ?? 0;
+    return `<div class="card rar-${def.rarity} reveal-card ${frag > 0 ? "to-frag" : ""}">
+        ${rv.isNew[i] ? `<span class="new-badge">NOVA!</span>` : frag > 0 ? `<span class="new-badge frag-badge">\uD83D\uDC8E +${frag}</span>` : ""}
+        ${artHtml(id, def.icon, def.art)}
+        <div class="cname">${def.name}</div>
+        <div class="meta">${rarityChip(def)}</div>
+        <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+        <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+        ${keywordsHtml(def.keywords)}
+        ${frag > 0 ? `<div class="frag-note">\uD83D\uDC8E repetida: +${frag} fragmentos</div>` : ""}
+      </div>`;
+  }).join("");
+  return `<header>
+    ${brandHtml()}
+    <div class="hstats"><span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span></div>
+  </header>
+  <div class="overlay">
+    <div class="overlay-card booster-reveal">
+      <h1>\uD83C\uDF81 Booster aberto!</h1>
+      <div class="reveal-row">${cards}</div>
+      ${collMsg ? `<div class="msg err">${esc(collMsg.replace(/^err:/, ""))}</div>` : ""}
+      <div class="actions">
+        <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>\uD83C\uDF81 Abrir outro · \uD83E\uDE99${BOOSTER_COST}</button>
+        <button class="btn" data-act="close-booster">Fechar</button>
+      </div>
+    </div>
+  </div>`;
+}
+function collectionHtml() {
+  const a = account;
+  if (boosterReveal)
+    return boosterRevealHtml(a);
+  const header = `<header>
+    ${brandHtml()}
+    <div class="hstats">
+                  <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span>
+      <span class="pill pill-frag">\uD83D\uDC8E <b>${totalFragments(a)}</b> fragmentos</span>
+    </div>
+  </header>`;
+  const tabs = `<div class="tabs">
+    <button class="tab ${collTab === "loja" ? "on" : ""}" data-act="coll-tab" data-v="loja">\uD83D\uDECD️ Loja de boosters</button>
+    <button class="tab ${collTab === "deck" ? "on" : ""}" data-act="coll-tab" data-v="deck">\uD83C\uDCCF Meu deck (${a.deck.length}/${DECK_SIZE})</button>
+    <button class="tab" data-act="home">← Início</button>
+  </div>`;
+  let body;
+  if (collTab === "loja") {
+    const total = UNITS.filter((u) => (a.collection[u.id] ?? 0) > 0).length;
+    body = `<section class="panel">
+      <h2>Loja de boosters <small>cada booster tem ${BOOSTER_SIZE} cartas</small></h2>
+      <div class="booster-panel">
+        <div class="booster-visual">\uD83C\uDF81<span>${BOOSTER_SIZE} cartas</span></div>
+        <div class="booster-info">
+          <p>${BOOSTER_ODDS_TEXT}.</p>
+          <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta. Cópias repetidas viram <b>fragmentos</b> (${FRAGMENTS_TEXT}) para trocar por itens em uma versão futura.</p>
+          <div class="frag-row">${fragmentsHtml(a)}</div>
+          <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>\uD83C\uDF81 Abrir booster · \uD83E\uDE99${BOOSTER_COST}</button>
+          ${a.coins < BOOSTER_COST ? `<p class="muted">Faltam \uD83E\uDE99${BOOSTER_COST - a.coins} moedas. Jogue um torneio para ganhar mais.</p>` : ""}
+        </div>
+      </div>
+      ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
+    </section>
+    <section class="panel">
+      <h2>Sua coleção <small>${total} de ${UNITS.length} cartas</small></h2>
+      <div class="coll-grid">${UNITS.map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
+    </section>`;
+  } else {
+    const draft = deckDraft ?? [...a.deck];
+    const err = validateDeck(draft, a.collection);
+    body = `<section class="panel">
+      <h2>Editar deck <small>${draft.length}/${DECK_SIZE} cartas · até ${MAX_DECK_COPIES} cópias de cada carta</small></h2>
+      <div class="deck-slots">${deckSlotsHtml(draft)}</div>
+      <div class="actions">
+        <button class="btn primary" data-act="deck-save" ${busy || err ? "disabled" : ""}>Salvar deck</button>
+        <button class="btn" data-act="deck-starter">Usar deck inicial</button>
+        <button class="btn" data-act="deck-clear">Limpar deck</button>
+      </div>
+      ${err ? `<div class="msg err">${esc(err)}</div>` : `<div class="msg ok">Deck válido: ${draft.length}/${DECK_SIZE} cartas.</div>`}
+      ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
+    </section>
+    <section class="panel">
+      <h2>Cartas da sua coleção <small>use − e + para mudar o deck</small></h2>
+      <div class="coll-grid">${deckPickerHtml(a, draft)}</div>
+    </section>`;
+  }
+  return `${header}
+  <div class="home-wrap coll-wrap">
+    ${tabs}
+    ${body}
+  </div>`;
+}
+function loadHtml() {
+  const t = tour;
+  const r = t.match.rules;
+  const ready = loadStage === "ready";
+  const clsChips = CLASSES.map((c) => {
+    const on = r.classes.includes(c.id);
+    return `<div class="rule-chip cls-${c.id} ${ready ? on ? "on" : "off" : ""}">
+      <span class="rule-icon">${c.icon}</span><b>${c.name}</b>
+      <small>${ready ? on ? "ativa nesta partida" : "fora desta partida" : "classe"}</small>
+    </div>`;
+  }).join("");
+  const raceChips = RACES.map((rc) => {
+    const on = r.races.includes(rc.id);
+    return `<div class="rule-chip cls-${rc.id} ${ready ? on ? "on" : "off" : ""}">
+      <span class="rule-icon">${rc.icon}</span><b>${rc.name}</b>
+      <small>${ready ? on ? "ativa nesta partida" : "fora desta partida" : "raça"}</small>
+    </div>`;
+  }).join("");
+  const ndef = UNIT_BY_ID[r.neutralId];
+  const neutralOn = ready && isAvailable(ndef, r);
+  return `<header>${brandHtml()}</header>
+  <div class="home-wrap">
+    <section class="panel load-panel">
+      <h1>${ready ? "Regras desta partida" : "Carregando classes e raças…"}</h1>
+      <p class="muted">Todas as classes e raças do jogo:</p>
+      <h2>Classes <small>4 no jogo · 3 entram na partida</small></h2>
+      <div class="rule-grid">${clsChips}</div>
+      <h2>Raças <small>4 no jogo · 3 entram na partida</small></h2>
+      <div class="rule-grid">${raceChips}</div>
+      <h2>Neutra <small>1 carta neutra por partida</small></h2>
+      <div class="rule-neutral ${neutralOn ? "on" : ""}">
+        ${artHtml(ndef.id, ndef.icon, ndef.art)}
+        <div>
+          <b>${ndef.name}</b> <span class="rar rar-${ndef.rarity}">${RARITY_NAME[ndef.rarity]}</span>
+          <div class="cstats"><span class="atk">⚔ ${ndef.atk}</span><span class="hp">❤ ${ndef.hp}</span></div>
+          <small>${ready ? "carta neutra desta partida" : "…"}</small>
+        </div>
+      </div>
+      ${ready ? `<p class="load-ready">Nesta partida: <b>${r.classes.length} classes</b>, <b>${r.races.length} raças</b> e <b>1 neutra</b>. A loja só vende cartas do seu deck que obedecem a estas regras.</p>
+        <div class="actions"><button class="btn primary bigbtn" data-act="enter-tournament">Entrar no torneio ▶</button></div>` : `<div class="load-bar"><i></i></div><p class="muted">Sorteando 3 classes, 3 raças e 1 carta neutra…</p>`}
+    </section>
+  </div>`;
+}
+async function buyBooster() {
+  if (!account || busy)
+    return;
+  if (account.coins < BOOSTER_COST) {
+    collMsg = "err:Moedas insuficientes.";
+    render();
+    return;
+  }
+  busy = true;
+  collMsg = "";
+  render();
+  const res = await api("/api/shop/booster", { username: account.username, pin: sessionPin });
+  busy = false;
+  if (!res.ok) {
+    collMsg = "err:" + String(res.data.error ?? "Não deu para abrir o booster.");
+    render();
+    return;
+  }
+  account = res.data.account;
+  boosterReveal = {
+    cards: res.data.cards ?? [],
+    isNew: res.data.isNew ?? [],
+    fragmentsGained: res.data.fragmentsGained ?? []
+  };
+  render();
+}
+async function saveDeck() {
+  if (!account || busy)
+    return;
+  const draft = deckDraft ?? [...account.deck];
+  const err = validateDeck(draft, account.collection);
+  if (err) {
+    collMsg = "err:" + err;
+    render();
+    return;
+  }
+  busy = true;
+  collMsg = "";
+  render();
+  const res = await api("/api/deck", {
+    username: account.username,
+    pin: sessionPin,
+    deck: draft
+  });
+  busy = false;
+  if (!res.ok) {
+    collMsg = "err:" + String(res.data.error ?? "Não deu para salvar o deck.");
+    render();
+    return;
+  }
+  account = res.data;
+  deckDraft = [...account.deck];
+  collMsg = "ok:Deck salvo.";
+  render();
+}
+function render() {
+  if (screen === "loading") {
+    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando…</p></div>`;
+  } else if (screen === "auth") {
+    root.innerHTML = authHtml();
+  } else if (screen === "home") {
+    root.innerHTML = homeHtml();
+  } else if (screen === "collection") {
+    root.innerHTML = collectionHtml();
+  } else if (view === "tload") {
+    root.innerHTML = loadHtml();
+  } else if (view === "battle") {
+    root.innerHTML = battleHtml();
+  } else if (view === "end") {
+    root.innerHTML = endHtml();
+  } else {
+    root.innerHTML = recruitHtml();
+  }
+}
+function stopTimer() {
+  if (battle?.timer) {
+    clearInterval(battle.timer);
+    battle.timer = null;
+  }
+}
+function finishBattle() {
+  if (!battle || battle.done)
+    return;
+  stopTimer();
+  const res = battle.result;
+  const last = res.steps.length - 1;
+  if (battle.step < last) {
+    battle.step = last;
+    const sa = last >= 0 ? res.steps[last].a : res.endA;
+    const sb = last >= 0 ? res.steps[last].b : res.endB;
+    for (const f of sa)
+      updateFighter("a", f);
+    for (const f of sb)
+      updateFighter("b", f);
+    updateLog();
+  }
+  battle.done = true;
+  root.querySelectorAll(".float").forEach((n) => n.remove());
+  root.querySelectorAll(".lunge-a, .lunge-b, .hit, .blocked").forEach((n) => {
+    n.classList.remove("lunge-a", "lunge-b", "hit", "blocked");
+  });
+  const logEl = document.getElementById("battle-log");
+  if (logEl)
+    logEl.classList.add("done");
+  showResult();
+}
+function startFight() {
+  if (view !== "recruit" || !tour || tour.finished || ghostLoading)
+    return;
+  submitTeam();
+  const out = tour.resolveHumanFight();
+  diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
+  if (out.finished)
+    saveResult();
+  const res = out.result;
+  const opp = out.opponent;
+  if (!res || !opp) {
+    if (tour.finished) {
+      view = "end";
+    } else {
+      tour.startNextRound();
+    }
+    render();
+    return;
+  }
+  const ghost = opp.ghost && opp.ghost.round === tour.match.round ? opp.ghost : null;
+  const oppName = ghost ? ghost.nickname : opp.name;
+  const oppAvatar = ghost ? ghost.avatar : opp.avatar;
+  let label;
+  if (out.phase === "grupos") {
+    label = res.winner === "a" ? `Vitória! +${out.pointsGained} pontos` : res.winner === "draw" ? `Empate — +${out.pointsGained} ponto` : "Derrota — +0 pontos";
+  } else {
+    label = res.winner === "a" ? `Vitória! ${oppName} perdeu 1 vida` : res.winner === "draw" ? "Empate — ninguém perdeu vida" : `Derrota — você perdeu 1 vida (${out.humanLives} ❤ restantes)`;
+  }
+  battle = {
+    opponent: `${esc(oppAvatar)} ${esc(oppName)}`,
+    result: res,
+    step: -1,
+    done: false,
+    timer: null,
+    damage: 0,
+    label
+  };
+  view = "battle";
+  render();
+  const total = res.steps.length;
+  if (total === 0) {
+    finishBattle();
+    return;
+  }
+  const tick = total <= 18 ? 480 : total <= 40 ? 300 : 160;
+  battle.timer = window.setInterval(() => {
+    if (!battle)
+      return;
+    const last = battle.result.steps.length - 1;
+    if (battle.step >= last) {
+      finishBattle();
+      return;
+    }
+    battle.step++;
+    applyStep(battle.step);
+  }, tick);
+}
+function continueAfterBattle() {
+  stopTimer();
+  battle = null;
+  sel = null;
+  if (tour.finished) {
+    view = "end";
+  } else {
+    tour.startNextRound();
+    view = "recruit";
+    render();
+    loadGhost();
+    return;
+  }
+  render();
+}
+document.addEventListener("click", (ev) => {
+  const el = ev.target?.closest("[data-act]");
+  if (!el)
+    return;
+  const act = el.dataset.act;
+  const i = Number(el.dataset.i);
+  switch (act) {
+    case "auth-mode":
+      authMode = el.dataset.v === "entrar" ? "entrar" : "criar";
+      authMsg = "";
+      render();
+      break;
+    case "pick-avatar":
+      form.avatar = el.dataset.v ?? form.avatar;
+      render();
+      break;
+    case "pick-profile-avatar":
+      if (account) {
+        const base = profileDraft ?? { nickname: account.nickname, avatar: account.avatar };
+        profileDraft = { nickname: base.nickname, avatar: el.dataset.v ?? base.avatar };
+        profileMsg = "";
+        render();
+      }
+      break;
+    case "auth-submit":
+      submitAuth();
+      break;
+    case "save-profile":
+      saveProfile();
+      break;
+    case "logout":
+      logout();
+      break;
+    case "play":
+      play();
+      break;
+    case "home":
+      stopTimer();
+      battle = null;
+      ghostLoading = false;
+      tour = null;
+      boosterReveal = null;
+      deckDraft = null;
+      collMsg = "";
+      screen = "home";
+      render();
+      break;
+    case "open-coll":
+      if (account) {
+        collTab = el.dataset.v === "deck" ? "deck" : "loja";
+        collMsg = "";
+        boosterReveal = null;
+        deckDraft = collTab === "deck" ? [...account.deck] : null;
+        screen = "collection";
+        render();
+      }
+      break;
+    case "coll-tab":
+      if (account) {
+        collTab = el.dataset.v === "deck" ? "deck" : "loja";
+        collMsg = "";
+        boosterReveal = null;
+        if (collTab === "deck")
+          deckDraft = [...account.deck];
+        render();
+      }
+      break;
+    case "open-booster":
+      buyBooster();
+      break;
+    case "close-booster":
+      boosterReveal = null;
+      collMsg = "";
+      render();
+      break;
+    case "deck-add": {
+      if (!account)
+        break;
+      const draft = deckDraft ?? [...account.deck];
+      const id = el.dataset.v ?? "";
+      const inDeck = draft.filter((c) => c === id).length;
+      const max = Math.min(account.collection[id] ?? 0, MAX_DECK_COPIES);
+      if (UNIT_BY_ID[id] && inDeck < max && draft.length < DECK_SIZE) {
+        draft.push(id);
+        deckDraft = draft;
+        collMsg = "";
+      }
+      render();
+      break;
+    }
+    case "deck-remove": {
+      if (!account)
+        break;
+      const draft = deckDraft ?? [...account.deck];
+      const id = el.dataset.v ?? "";
+      const at = draft.lastIndexOf(id);
+      if (at >= 0)
+        draft.splice(at, 1);
+      deckDraft = draft;
+      collMsg = "";
+      render();
+      break;
+    }
+    case "deck-clear":
+      if (account) {
+        deckDraft = [];
+        collMsg = "";
+        render();
+      }
+      break;
+    case "deck-starter":
+      if (account) {
+        deckDraft = starterDeck().filter((id) => (account.collection[id] ?? 0) > 0);
+        collMsg = "";
+        render();
+      }
+      break;
+    case "deck-save":
+      saveDeck();
+      break;
+    case "enter-tournament":
+      enterTournament();
+      break;
+    case "buy":
+      match.buy(i);
+      sel = null;
+      render();
+      break;
+    case "sell-hand":
+      match.sell("hand", i);
+      sel = null;
+      render();
+      break;
+    case "sell-field":
+      match.sell("field", i);
+      sel = null;
+      render();
+      break;
+    case "refresh":
+      match.refresh();
+      sel = null;
+      render();
+      break;
+    case "pick-hand": {
+      if (sel?.kind === "field") {
+        match.moveFieldToHand(sel.index);
+        sel = null;
+      } else if (sel?.kind === "hand" && sel.index === i) {
+        sel = null;
+      } else {
+        sel = { kind: "hand", index: i };
+      }
+      render();
+      break;
+    }
+    case "pick-field": {
+      if (sel?.kind === "hand") {
+        match.moveHandToField(sel.index, i);
+        sel = null;
+      } else if (sel?.kind === "field") {
+        if (sel.index !== i)
+          match.moveFieldToSlot(sel.index, i);
+        sel = null;
+      } else if (sel?.kind === "item") {
+        if (match.equipItem(sel.index, i))
+          sel = null;
+      } else {
+        sel = { kind: "field", index: i };
+      }
+      render();
+      break;
+    }
+    case "slot": {
+      if (sel?.kind === "hand") {
+        match.moveHandToField(sel.index, i);
+        sel = null;
+      } else if (sel?.kind === "field") {
+        match.moveFieldToSlot(sel.index, i);
+        sel = null;
+      }
+      render();
+      break;
+    }
+    case "pick-item": {
+      if (sel?.kind === "item" && sel.index === i)
+        sel = null;
+      else
+        sel = { kind: "item", index: i };
+      render();
+      break;
+    }
+    case "fight":
+      sel = null;
+      startFight();
+      break;
+    case "skip":
+      finishBattle();
+      break;
+    case "continue":
+      sel = null;
+      continueAfterBattle();
+      break;
+  }
+});
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (!el || !el.id)
+    return;
+  switch (el.id) {
+    case "f-username":
+      form.username = el.value;
+      break;
+    case "f-nickname":
+      form.nickname = el.value;
+      break;
+    case "f-pin": {
+      const clean = el.value.replace(/\D/g, "").slice(0, 4);
+      form.pin = clean;
+      if (el.value !== clean)
+        el.value = clean;
+      break;
+    }
+    case "p-nickname":
+      if (account) {
+        const base = profileDraft ?? { nickname: account.nickname, avatar: account.avatar };
+        profileDraft = { nickname: el.value, avatar: base.avatar };
+      }
+      break;
+  }
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter")
+    return;
+  const el = ev.target;
+  if (!el)
+    return;
+  if (el.id === "f-username" || el.id === "f-nickname" || el.id === "f-pin") {
+    ev.preventDefault();
+    submitAuth();
+  } else if (el.id === "p-nickname") {
+    ev.preventDefault();
+    saveProfile();
+  }
+});
+function canDrop(d, drop) {
+  if (drop === "field")
+    return d.kind === "hand" || d.kind === "field" || d.kind === "item";
+  if (drop === "hand")
+    return d.kind === "field" || d.kind === "shop";
+  return false;
+}
+function clearDragMarks() {
+  root.querySelectorAll(".dragging, .drop-hover").forEach((n) => n.classList.remove("dragging", "drop-hover"));
+}
+document.addEventListener("dragstart", (ev) => {
+  const el = ev.target?.closest("[data-drag]");
+  if (!el)
+    return;
+  const kind = el.dataset.drag;
+  const index = Number(el.dataset.i);
+  drag = { kind, index };
+  el.classList.add("dragging");
+  if (ev.dataTransfer) {
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", `${kind}:${index}`);
+  }
+});
+document.addEventListener("dragover", (ev) => {
+  if (!drag)
+    return;
+  const zone = ev.target?.closest("[data-drop]");
+  if (!zone || !canDrop(drag, zone.dataset.drop))
+    return;
+  ev.preventDefault();
+  if (ev.dataTransfer)
+    ev.dataTransfer.dropEffect = "move";
+  root.querySelectorAll(".drop-hover").forEach((n) => {
+    if (n !== zone)
+      n.classList.remove("drop-hover");
+  });
+  zone.classList.add("drop-hover");
+});
+document.addEventListener("drop", (ev) => {
+  const zone = ev.target?.closest("[data-drop]");
+  if (!zone || !drag || screen !== "game")
+    return;
+  const d = drag;
+  drag = null;
+  if (!canDrop(d, zone.dataset.drop))
+    return;
+  ev.preventDefault();
+  const index = Number(zone.dataset.i);
+  if (zone.dataset.drop === "field") {
+    if (d.kind === "hand")
+      match.moveHandToField(d.index, index);
+    else if (d.kind === "field")
+      match.moveFieldToSlot(d.index, index);
+    else if (d.kind === "item")
+      match.equipItem(d.index, index);
+  } else if (zone.dataset.drop === "hand") {
+    if (d.kind === "field")
+      match.moveFieldToHand(d.index);
+    else if (d.kind === "shop")
+      match.buy(d.index);
+  }
+  sel = null;
+  clearDragMarks();
+  render();
+});
+document.addEventListener("dragend", () => {
+  drag = null;
+  clearDragMarks();
+});
+async function boot() {
+  render();
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved.username && saved.pin) {
+        const res = await api("/api/login", { username: saved.username, pin: saved.pin });
+        if (res.ok) {
+          account = res.data;
+          sessionPin = saved.pin;
+          screen = "home";
+          render();
+          return;
+        }
+      }
+      localStorage.removeItem(SESSION_KEY);
+    }
+  } catch {}
+  screen = "auth";
+  render();
+}
+boot();

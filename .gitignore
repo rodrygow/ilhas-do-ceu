@@ -1,0 +1,5 @@
+# Dados locais e chave do admin (nao vao para o repositorio)
+data/
+.freebuff/
+node_modules/
+*.log

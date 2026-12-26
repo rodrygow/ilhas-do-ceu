@@ -1,0 +1,461 @@
+// Torneio: 16 jogadores em 2 grupos (A e B) de 8.
+// Fase de grupos: todos lutam contra todos do seu grupo (7 rodadas).
+// Vitória = 3 pontos, empate = 1 ponto, derrota = 0.
+// Os 4 melhores de cada grupo passam para a fase de vidas (3 vidas cada).
+// Na fase de vidas, quem perde a luta perde 1 vida. Quem zera as vidas sai.
+// O último com vidas é o campeão.
+
+import {
+  CLASSES,
+  rng,
+  shuffle,
+  simulate,
+  type BattleResult,
+  type ClassId,
+  type UnitInst,
+} from "./core";
+import { Match, botDeckFor, botTeamFor, unitPower } from "./game";
+import type { GhostTeam } from "./ghosts";
+import { coinReward, xpReward, type TournamentSummary } from "./account";
+
+export const GROUP_SIZE = 8;
+export const GROUP_ROUNDS = 7;
+export const QUALIFY_PER_GROUP = 4;
+export const LIVES = 3;
+export const POINTS_WIN = 3;
+export const POINTS_DRAW = 1;
+export const MAX_LIVES_ROUNDS = 40;
+
+export type Phase = "grupos" | "vidas" | "fim";
+
+export interface Entrant {
+  id: string;
+  name: string;
+  avatar: string;
+  level: number;
+  human: boolean;
+  favClass?: ClassId; // classe que o robô tenta juntar
+  botDeck?: string[]; // deck do robô (fonte da loja dele)
+  ghost?: GhostTeam; // time salvo de outro jogador (partida assíncrona) nesta rodada
+  team: UnitInst[];
+  group: "A" | "B";
+  points: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  lives: number; // vidas na fase de vidas (3 no começo)
+  alive: boolean;
+  placement: number;
+}
+
+export interface FightOutcome {
+  phase: "grupos" | "vidas";
+  opponent: Entrant | null;
+  result: BattleResult | null;
+  notes: string[];
+  pointsGained: number;
+  lifeLost: boolean;
+  finished: boolean;
+  placement: number;
+  humanPoints: number;
+  humanLives: number;
+  qualified: boolean;
+  groupPosition: number; // posição do humano no grupo durante a fase de grupos
+}
+
+export interface Profile {
+  nickname: string;
+  avatar: string;
+  level: number;
+}
+
+const BOT_NAMES = [
+  "Nina",
+  "Téo",
+  "Kaio",
+  "Lia",
+  "Rui",
+  "Bia",
+  "Davi",
+  "Cora",
+  "Ivo",
+  "Luna",
+  "Vito",
+  "Sara",
+  "Nino",
+  "Gabi",
+  "Pipo",
+];
+
+const BOT_AVATARS = ["🦉", "🐺", "🐻", "🐯", "🦁", "🐸", "🐙", "🦄", "🐲", "🤖", "🧙", "🥷", "🧝", "👑", "🎭"];
+
+// Tabela de jogos em turno único para n jogadores (n par): n-1 rodadas, todos contra todos.
+function roundRobin(n: number): [number, number][][] {
+  const ids = Array.from({ length: n }, (_, i) => i);
+  const rounds: [number, number][][] = [];
+  for (let r = 0; r < n - 1; r++) {
+    const pairs: [number, number][] = [];
+    for (let i = 0; i < n / 2; i++) pairs.push([ids[i], ids[n - 1 - i]]);
+    rounds.push(pairs);
+    const rest = ids.slice(1);
+    rest.unshift(rest.pop()!);
+    ids.splice(1, n - 1, ...rest);
+  }
+  return rounds;
+}
+
+export function teamPower(team: UnitInst[]): number {
+  return team.reduce((s, u) => s + unitPower(u), 0);
+}
+
+export class Tournament {
+  seed: number;
+  rand: () => number;
+  match: Match; // loja, ouro, mão, campo e itens do jogador humano
+  entrants: Entrant[];
+  human: Entrant;
+  groups: { A: Entrant[]; B: Entrant[] };
+  schedule: { A: [number, number][][]; B: [number, number][][] };
+  phase: Phase = "grupos";
+  groupRound = 0;
+  livesRound = 0;
+  pairings: [Entrant, Entrant][] = [];
+  finished = false;
+  placement = 0;
+  champion: Entrant | null = null;
+  humanGroupWins = 0;
+  humanGroupDraws = 0;
+  humanLivesWins = 0;
+  humanQualified = false;
+  humanChampion = false;
+  humanGroupPos = 0; // posição final do humano no grupo
+  nextUid = 1;
+
+  constructor(seed: number, profile: Profile, deck: string[] | null = null) {
+    this.seed = seed >>> 0;
+    this.rand = rng(this.seed);
+    this.match = new Match((this.seed ^ 0x51ed270b) >>> 0, deck);
+    const activeClasses = CLASSES.filter((c) => this.match.rules.classes.includes(c.id));
+    const human: Entrant = {
+      id: "voce",
+      name: profile.nickname || "Você",
+      avatar: profile.avatar || "🦊",
+      level: Math.max(1, profile.level || 1),
+      human: true,
+      team: [],
+      group: "A",
+      points: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      lives: 0,
+      alive: true,
+      placement: 0,
+    };
+    const bots: Entrant[] = BOT_NAMES.map((name, i) => {
+      const favClass = activeClasses[Math.floor(this.rand() * activeClasses.length)].id;
+      return {
+        id: "bot" + i,
+        name,
+        avatar: BOT_AVATARS[i],
+        level: 1 + Math.floor(this.rand() * 20),
+        human: false,
+        favClass,
+        botDeck: botDeckFor(this.match.rules, favClass, this.rand),
+        team: [],
+        group: "A",
+        points: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        lives: 0,
+        alive: true,
+        placement: 0,
+      };
+    });
+    shuffle(bots, this.rand);
+    bots.forEach((b, i) => {
+      b.group = i < GROUP_SIZE - 1 ? "A" : "B";
+    });
+    this.human = human;
+    this.entrants = [human, ...bots];
+    this.groups = {
+      A: this.entrants.filter((e) => e.group === "A"),
+      B: this.entrants.filter((e) => e.group === "B"),
+    };
+    this.schedule = { A: roundRobin(GROUP_SIZE), B: roundRobin(GROUP_SIZE) };
+  }
+
+  // Poder do time atual do participante (o humano usa o campo da partida).
+  power(e: Entrant): number {
+    return teamPower(e.human ? this.match.human.field : e.team);
+  }
+
+  // Classificação de um grupo: pontos, vitórias, empates, poder do time.
+  standing(g: "A" | "B"): Entrant[] {
+    return [...this.groups[g]].sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.wins - a.wins ||
+        b.draws - a.draws ||
+        this.power(b) - this.power(a) ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  // Vivos na fase de vidas, ordenados por vidas e poder.
+  livesStanding(): Entrant[] {
+    const alive = this.entrants.filter((e) => e.alive);
+    return alive.sort((a, b) => b.lives - a.lives || this.power(b) - this.power(a) || a.id.localeCompare(b.id));
+  }
+
+  // Quem do grupo ainda pode passar (top 4).
+  qualifiesInGroup(g: "A" | "B"): Entrant[] {
+    return this.standing(g).slice(0, QUALIFY_PER_GROUP);
+  }
+
+  humanOpponent(): Entrant | null {
+    const pr = this.pairings.find(([a, b]) => a.human || b.human);
+    if (!pr) return null;
+    return pr[0].human ? pr[1] : pr[0];
+  }
+
+  // Time que o participante leva para a luta nesta rodada: o time salvo de
+  // outro jogador (se houver) ou o time normal do robô.
+  private fightTeam(e: Entrant): UnitInst[] {
+    return e.ghost && e.ghost.round === this.match.round ? e.ghost.team : e.team;
+  }
+
+  // Troca o adversário desta rodada pelo time salvo de outro jogador.
+  // O robô continua na tabela do grupo; só o time da luta muda.
+  applyGhost(ghost: GhostTeam | null): boolean {
+    if (!ghost || !Array.isArray(ghost.team) || ghost.team.length === 0) return false;
+    const opp = this.humanOpponent();
+    if (!opp) return false;
+    if (ghost.round !== this.match.round) return false;
+    opp.ghost = {
+      nickname: String(ghost.nickname ?? "Jogador").slice(0, 16) || "Jogador",
+      avatar: typeof ghost.avatar === "string" && ghost.avatar ? ghost.avatar : "🦊",
+      level: Math.max(1, Math.min(99, Math.floor(Number(ghost.level) || 1))),
+      round: this.match.round,
+      team: ghost.team,
+    };
+    return true;
+  }
+
+  // Time de outro jogador que o humano enfrenta nesta rodada (ou null).
+  humanGhost(): GhostTeam | null {
+    const opp = this.humanOpponent();
+    if (!opp || !opp.ghost || opp.ghost.round !== this.match.round) return null;
+    return opp.ghost;
+  }
+
+  // Começa a próxima rodada: ouro, loja nova, times dos robôs e os confrontos.
+  startNextRound(): void {
+    if (this.finished) return;
+    this.match.startRound();
+    const r = this.match.round;
+    for (const e of this.entrants) {
+      if (e.human) continue;
+      if (this.phase === "vidas" && !e.alive) continue;
+      e.team = botTeamFor(r, e.favClass, e.team, this.rand, () => this.nextUid++, this.match.rules, e.botDeck);
+    }
+    if (this.phase === "grupos") {
+      this.groupRound++;
+      const gi = this.groupRound - 1;
+      const pairs: [Entrant, Entrant][] = [];
+      for (const g of ["A", "B"] as const) {
+        const list = this.groups[g];
+        for (const [i, j] of this.schedule[g][gi] ?? []) pairs.push([list[i], list[j]]);
+      }
+      this.pairings = pairs;
+    } else if (this.phase === "vidas") {
+      this.livesRound++;
+      const others = this.entrants.filter((e) => e.alive && !e.human);
+      shuffle(others, this.rand);
+      const order: Entrant[] = this.human.alive ? [this.human, ...others] : others;
+      if (order.length % 2 === 1) order.pop(); // sobra um robô: ele descansa nesta rodada
+      const pairs: [Entrant, Entrant][] = [];
+      for (let i = 0; i + 1 < order.length; i += 2) pairs.push([order[i], order[i + 1]]);
+      this.pairings = pairs;
+    }
+    // o humano entra sempre como lado "a"
+    this.pairings = this.pairings.map(([a, b]) => (b.human ? [b, a] : [a, b]) as [Entrant, Entrant]);
+  }
+
+  // Roda todas as lutas da rodada (a do humano + as dos robôs) e aplica pontos ou vidas.
+  resolveHumanFight(): FightOutcome {
+    const phase = this.phase === "vidas" ? "vidas" : "grupos";
+    const notes: string[] = [];
+    let opponent: Entrant | null = null;
+    let humanResult: BattleResult | null = null;
+    let pointsGained = 0;
+    let lifeLost = false;
+
+    for (const [a, b] of this.pairings) {
+      const teamA = a.human ? this.match.human.field : this.fightTeam(a);
+      const teamB = b.human ? this.match.human.field : this.fightTeam(b);
+      const seed = Math.floor(this.rand() * 0xffffffff) >>> 0;
+      const res = simulate(teamA, teamB, seed, this.match.round);
+      if (a.human) {
+        opponent = b;
+        humanResult = res;
+        if (phase === "grupos") {
+          pointsGained = res.winner === "a" ? POINTS_WIN : res.winner === "draw" ? POINTS_DRAW : 0;
+        } else if (res.winner === "b") {
+          lifeLost = true;
+        }
+      }
+      if (phase === "grupos") {
+        if (res.winner === "a") {
+          a.points += POINTS_WIN;
+          a.wins++;
+          b.losses++;
+        } else if (res.winner === "b") {
+          b.points += POINTS_WIN;
+          b.wins++;
+          a.losses++;
+        } else {
+          a.points += POINTS_DRAW;
+          b.points += POINTS_DRAW;
+          a.draws++;
+          b.draws++;
+        }
+        if (!a.human && !b.human) {
+          if (res.winner === "a") notes.push(`Grupo ${a.group} · ${a.name} venceu ${b.name} (+${POINTS_WIN})`);
+          else if (res.winner === "b") notes.push(`Grupo ${a.group} · ${b.name} venceu ${a.name} (+${POINTS_WIN})`);
+          else notes.push(`Grupo ${a.group} · ${a.name} e ${b.name} empataram (+${POINTS_DRAW})`);
+        }
+      } else {
+        // fase de vidas: quem perde a luta perde 1 vida
+        if (res.winner === "a") b.lives = Math.max(0, b.lives - 1);
+        else if (res.winner === "b") a.lives = Math.max(0, a.lives - 1);
+        if (res.winner !== "draw" && !a.human && !b.human) {
+          const w = res.winner === "a" ? a : b;
+          const l = res.winner === "a" ? b : a;
+          notes.push(`Vidas · ${w.name} venceu ${l.name} (${l.lives}❤)`);
+        }
+      }
+    }
+
+    if (phase === "grupos") {
+      if (humanResult) {
+        if (humanResult.winner === "a") this.humanGroupWins++;
+        else if (humanResult.winner === "draw") this.humanGroupDraws++;
+      }
+      if (this.groupRound >= GROUP_ROUNDS) this.finishGroups(notes);
+    } else {
+      if (humanResult && humanResult.winner === "a") this.humanLivesWins++;
+      const aliveAfter = this.entrants.filter((e) => e.alive && e.lives > 0);
+      const eliminatedNow = this.entrants
+        .filter((e) => e.alive && e.lives <= 0)
+        .sort((a, b) => this.power(b) - this.power(a) || a.id.localeCompare(b.id));
+      // quem cai na mesma rodada recebe colocações em sequência (ex.: #6, #7, #8)
+      eliminatedNow.forEach((e, i) => {
+        e.alive = false;
+        e.placement = aliveAfter.length + 1 + i;
+        notes.push(`${e.name} ficou sem vidas e saiu (#${e.placement})`);
+      });
+      if (!this.human.alive) {
+        this.finishTournament();
+      } else if (aliveAfter.length === 1) {
+        const champ = aliveAfter[0];
+        champ.placement = 1;
+        this.champion = champ;
+        this.finishTournament();
+      } else if (this.livesRound >= MAX_LIVES_ROUNDS) {
+        // limite de rodadas: desempata por vidas e poder
+        const alive = aliveAfter.sort((a, b) => b.lives - a.lives || this.power(b) - this.power(a));
+        alive.forEach((e, i) => {
+          e.placement = i + 1;
+          e.alive = false;
+        });
+        this.champion = alive[0] ?? null;
+        this.finishTournament();
+      }
+    }
+
+    const groupPos = this.human.group === "A" || this.human.group === "B"
+      ? this.standing(this.human.group).indexOf(this.human) + 1
+      : 0;
+    return {
+      phase,
+      opponent,
+      result: humanResult,
+      notes,
+      pointsGained,
+      lifeLost,
+      finished: this.finished,
+      placement: this.human.placement,
+      humanPoints: this.human.points,
+      humanLives: this.human.lives,
+      qualified: this.humanQualified,
+      groupPosition: groupPos,
+    };
+  }
+
+  // Fim da fase de grupos: top 4 de cada grupo vão para a fase de vidas.
+  private finishGroups(notes: string[]): void {
+    const qualified: Entrant[] = [];
+    for (const g of ["A", "B"] as const) {
+      const rank = this.standing(g);
+      rank.forEach((e, i) => {
+        if (i < QUALIFY_PER_GROUP) {
+          e.lives = LIVES;
+          e.alive = true;
+          qualified.push(e);
+        } else {
+          e.alive = false;
+        }
+      });
+    }
+    const out = this.entrants.filter((e) => !qualified.includes(e));
+    out.sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.wins - a.wins ||
+        b.draws - a.draws ||
+        this.power(b) - this.power(a) ||
+        a.id.localeCompare(b.id),
+    );
+    out.forEach((e, i) => {
+      e.placement = QUALIFY_PER_GROUP * 2 + 1 + i; // 9º ao 16º
+    });
+    this.phase = "vidas";
+    this.livesRound = 0;
+    this.humanQualified = qualified.includes(this.human);
+    const champNote = this.standing(this.human.group).indexOf(this.human) + 1;
+    this.humanGroupPos = champNote;
+    if (this.humanQualified) {
+      notes.push(`Fim da fase de grupos: você ficou em #${champNote} do Grupo ${this.human.group} e passou! Fase de vidas: ${LIVES} ❤.`);
+    } else {
+      notes.push(`Fim da fase de grupos: você ficou em #${champNote} do Grupo ${this.human.group} e não passou.`);
+      this.finishTournament();
+    }
+  }
+
+  private finishTournament(): void {
+    this.finished = true;
+    this.phase = "fim";
+    this.placement = this.human.placement || this.entrants.length;
+    this.humanChampion = this.champion === this.human;
+  }
+
+  humanSummary(): TournamentSummary {
+    return {
+      groupWins: this.humanGroupWins,
+      groupDraws: this.humanGroupDraws,
+      qualified: this.humanQualified,
+      livesWins: this.humanLivesWins,
+      champion: this.humanChampion,
+    };
+  }
+
+  humanXp(): number {
+    return xpReward(this.humanSummary());
+  }
+
+  humanCoins(): number {
+    return coinReward(this.humanSummary());
+  }
+}

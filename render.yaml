@@ -1,0 +1,18 @@
+# Blueprint do Render (servico gratis com Docker).
+# Passos: suba este projeto em um repositorio no GitHub e, no Render, use
+# "New > Blueprint" apontando para o repositorio. O plano free nao tem disco
+# persistente; as contas duram enquanto o servico nao for reiniciado.
+services:
+  - type: web
+    name: ilhas-do-ceu
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      # A senha do painel /admin. Defina o valor no Render (nao fica no repositorio).
+      - key: ADMIN_KEY
+        sync: false
+      # A porta vem do proprio Render pela variavel PORT.

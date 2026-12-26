@@ -1,0 +1,72 @@
+ARTES DAS UNIDADES
+==================
+
+Salve cada arte nesta pasta com o id da unidade no nome.
+Formato vertical 9:16 (retrato), PNG, JPG ou WebP.
+Tamanho recomendado: 540x960 px (ou 720x1280 px para jogar em tela grande).
+Minimo: 360x640 px. A arte e cortada para preencher o slot, entao deixe o
+personagem no centro e sem texto importante nas bordas.
+
+Ordem por nivel (1 a 5), classe e raca ("art" = arquivo de arte usado):
+
+Nivel 1:
+  faisca (Ladina/Elfo) art faisca
+  pedrinha (Guardiao/Anao)
+  broto (Feiticeira/Elfo)
+  asa (Fera/Besta)
+  musgo (Feiticeira/Besta)
+  gatuno (Ladina/Humano)
+  escudeiro (Guardiao/Humano)
+  raposinha (Ladina/Besta) art raposa
+
+Nivel 2:
+  ladina (Ladina/Elfo) art ladina
+  lobo (Fera/Besta) art lobo
+  tartaruga (Guardiao/Besta)
+  cabra (Fera/Besta)
+  escaravelho (Guardiao/Anao)
+  ursozinho (Guardiao/Besta) art urso
+  curandeira (Feiticeira/Humano)
+  mestre (Ladina/Humano)
+
+Nivel 3:
+  urso (Guardiao/Besta) art urso
+  garca (Feiticeira/Elfo) art garca
+  baleia (Feiticeira/Besta)
+  tigre (Fera/Besta)
+  ourico (Guardiao/Anao)
+  raposa (Ladina/Elfo) art raposa
+  capitao (Guardiao/Humano)
+  cacador (Fera/Humano)
+  mercenario (Neutro: sem classe e sem raca, nao conta para sinergia)
+
+Nivel 4:
+  lua (Ladina/Elfo)
+  muralha (Guardiao/Anao)
+  cometa (Feiticeira/Elfo)
+  onca (Fera/Besta)
+  lobao (Fera/Besta) art lobo
+  paladino (Guardiao/Humano)
+  arcanista (Feiticeira/Elfo) art faisca
+  assassino (Ladina/Humano)
+
+Nivel 5:
+  mascaras (Ladina/Elfo) art ladina
+  tita (Guardiao/Anao)
+  estrela (Feiticeira/Elfo)
+  dragao (Fera/Besta)
+  arquimaga (Feiticeira/Elfo) art garca
+  general (Guardiao/Anao)
+  mestre_ladrao (Ladina/Humano)
+  raposa_nove (Fera/Elfo) art raposa
+
+Como a arte e escolhida:
+  1. A carta procura assets/units/<art>.png, depois .jpg, depois .webp.
+  2. O campo "art" da carta em src/core.ts indica o arquivo. Sem "art", usa o id da carta.
+  3. Se o arquivo nao existir, o emoji da carta aparece no lugar.
+
+Suas 6 artes atuais (faisca, ladina, lobo, garca, urso, raposa) sao usadas por
+varias cartas do mesmo tema. Para uma arte propria, salve o arquivo com o id da
+carta (ex.: pedrinha.jpg) ou aponte "art" para o novo arquivo.
+
+Nomes tematicos, arte e sons sao so o rascunho (codinome "Ilhas do Ceu"). Troque tudo pelo seu tema e pelo seu nome quando decidir.

@@ -1,0 +1,9 @@
+{
+  "name": "auto-battler-prototipo",
+  "private": true,
+  "scripts": {
+    "build": "bun build src/main.ts --outfile public/app.js --target browser",
+    "dev": "bun run build && bun run server.ts",
+    "check": "bun run scripts/check.ts"
+  }
+}

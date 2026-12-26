@@ -102,7 +102,7 @@ export const UNITS: UnitDef[] = [
   { id: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", cls: "fera", race: "besta", atk: 5, hp: 5, keywords: ["rajada"], icon: "🐺", art: "lobo" },
   { id: "paladino", name: "Paladino do Céu", cost: 4, rarity: "epica", cls: "guardiao", race: "humano", atk: 5, hp: 6, keywords: ["provocar", "ultimo_suspiro"], icon: "🛡️" },
   { id: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", cls: "feiticeira", race: "elfo", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨", art: "faisca" },
-  { id: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", cls: "ladina", race: "humano", atk: 5, hp: 4, keywords: ["rajada"], icon: "🗡️" },
+  { id: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", cls: "ladina", race: "humano", atk: 6, hp: 3, keywords: ["rajada"], icon: "🗡️" },
   // nível 5
   { id: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", cls: "ladina", race: "elfo", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "🎭", art: "ladina" },
   { id: "tita", name: "Titã de Névoa", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 5, hp: 10, keywords: ["provocar", "escudo"], icon: "🗿" },
@@ -114,7 +114,7 @@ export const UNITS: UnitDef[] = [
   { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "🦊", art: "raposa" },
   // heróis neutros (sem arte: usa o emoji). 1 habilidade por herói.
   { id: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: [], icon: "🌪️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
-  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "🔨", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a até 2 aliados." } },
+  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "🔨", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } },
   { id: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", cls: null, race: null, atk: 3, hp: 6, keywords: [], icon: "🌑", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } },
 ];
 
@@ -268,8 +268,8 @@ export const CLASSES: ClassDef[] = [
     name: "Feiticeira",
     icon: "✨",
     tiers: [
-      { need: 2, text: "Feiticeiras ganham Vampiro", grant: ["vampiro"] },
-      { need: 4, text: "Feiticeiras ganham Vampiro e +3❤", hp: 3, grant: ["vampiro"] },
+      { need: 2, text: "Feiticeiras ganham +2⚔", atk: 2 },
+      { need: 4, text: "Feiticeiras ganham +4⚔ e +2❤", atk: 4, hp: 2 },
     ],
   },
   {
@@ -696,7 +696,7 @@ export function simulate(
         if (canShield.length === 0) continue;
         f.hp -= cost;
         shuffle(canShield, rand);
-        const targets = canShield.slice(0, 2);
+        const targets = canShield.slice(0, 1);
         for (const t of targets) t.escudo = true;
         const names = targets.map((t) => t.name).join(" e ");
         steps.push({

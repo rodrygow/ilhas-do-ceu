@@ -14,7 +14,7 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 - Atualizar loja: 🪙1 em todas as rodadas. Limite por rodada: 2 na rodada 1, sem limite depois.
 - Vender carta: 🪙1.
 - Nível da loja por rodada: R1 = Nv 1; R2–3 = Nv 2; R4–5 = Nv 3; R6–7 = Nv 4; R8+ = Nv 5.
-- Ao subir o nível da loja: escolher 1 entre 3 itens aleatórios (fica pendente no torneio salvo).
+- Ao subir o nível da loja: escolher 1 entre 3 itens aleatórios (fica pendente no torneio salvo). A Máscara só entra na escolha se a classe Ladina estiver ativa na partida.
 ### Pesos da loja por nível (chance de cada Nv de carta)
 - Loja Nv 1: Nv1 100%
 - Loja Nv 2: Nv1 75% · Nv2 25%
@@ -31,7 +31,7 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 |---|---|---|---|---|
 | ladina | Ladina | 🗡️ | Ladinas ganham +2⚔ | Ladinas ganham +4⚔ |
 | guardiao | Guardião | 🛡️ | Guardiões ganham +4❤ | Guardiões ganham +8❤ e Provocar |
-| feiticeira | Feiticeira | ✨ | Feiticeiras ganham Vampiro | Feiticeiras ganham Vampiro e +3❤ |
+| feiticeira | Feiticeira | ✨ | Feiticeiras ganham +2⚔ | Feiticeiras ganham +4⚔ e +2❤ |
 | fera | Fera | 🐾 | Feras ganham +1⚔ e +1❤ | Feras ganham +3⚔ e +3❤ |
 
 ## Raças
@@ -105,7 +105,7 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 |---|---|---|---|---|---|---|---|---|
 | arcanista | Arcanista Élfico | Rara | Feiticeira | Elfo | 5 | 4 | Rajada | ✨ / faisca |
 | cometa | Arauto do Cometa | Épica | Feiticeira | Elfo | 5 | 4 | Vampiro, Reviver | ☄️ |
-| assassino | Assassino Real | Épica | Ladina | Humano | 5 | 4 | Rajada | 🗡️ |
+| assassino | Assassino Real | Épica | Ladina | Humano | 6 | 3 | Rajada | 🗡️ |
 | lua | Lâmina da Lua | Épica | Ladina | Elfo | 5 | 4 | Rajada | 🌙 |
 | lobao | Lobo Alfa | Épica | Fera | Besta | 5 | 5 | Rajada | 🐺 / lobo |
 | muralha | Muralha de Nuvem | Épica | Guardião | Anão | 3 | 8 | Provocar, Escudo | 🛡️ |
@@ -128,7 +128,7 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 | id | nome | Nv | raridade | tipo | habilidade | ⚔ | ❤ | ícone |
 |---|---|---|---|---|---|---|---|---|
 | hero_vento | Herói do Vento | 3 | Épica | ativa | Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔. | 4 | 4 | 🌪️ |
-| hero_forja | Herói da Forja | 3 | Épica | ativa | Forja (ativa, custo 1❤): no início do combate, concede Escudo a até 2 aliados. | 2 | 5 | 🔨 |
+| hero_forja | Herói da Forja | 3 | Épica | ativa | Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado. | 2 | 5 | 🔨 |
 | hero_sombra | Herói das Sombras | 4 | Lendária | passiva | Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório. | 3 | 6 | 🌑 |
 
 ## Regras prontas para o futuro

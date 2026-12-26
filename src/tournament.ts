@@ -710,7 +710,12 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   if (Array.isArray(m.levelDraft)) {
     const draft: ItemId[] = [];
     for (const x of m.levelDraft.slice(0, 3)) {
-      if (typeof x === "string" && ITEM_BY_ID[x as ItemId] && !draft.includes(x as ItemId)) {
+      if (
+        typeof x === "string" &&
+        ITEM_BY_ID[x as ItemId] &&
+        !draft.includes(x as ItemId) &&
+        (x !== "mascara" || t.match.rules.classes.includes("ladina"))
+      ) {
         draft.push(x as ItemId);
       }
     }

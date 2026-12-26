@@ -801,3 +801,59 @@ function autoPlay(g: Match): void {
   assert(adjacentSlots(0).join(",") === "1" && adjacentSlots(5).join(",") === "4", "vizinhos dos espacos do campo");
 }
 console.log("v1.3.0 ok: level-up draft, herois e adjacencia");
+
+// 8) v1.3.2: filtro da Mascara no draft, nerf da Forja, assassino e sinergia Feiticeira
+{
+  let seedNoLadina = -1;
+  for (let s = 1; s < 500; s++) {
+    if (!makeRules(s).classes.includes("ladina")) {
+      seedNoLadina = s;
+      break;
+    }
+  }
+  assert(seedNoLadina > 0, "existe partida sem Ladina");
+  const gn = new Match(seedNoLadina);
+  let sawMask = false;
+  for (let n = 0; n < 20; n++) {
+    gn.round = 1;
+    gn.startRound();
+    if (gn.levelDraft?.includes("mascara")) sawMask = true;
+  }
+  assert(!sawMask, "mascara fora do draft sem Ladina");
+  let sawMaskOn = false;
+  for (let n = 0; n < 60 && !sawMaskOn; n++) {
+    const gl = new Match(seedNoLadina + n * 7919);
+    if (!makeRules(gl.seed).classes.includes("ladina")) continue;
+    gl.round = 1;
+    gl.startRound();
+    if (gl.levelDraft?.includes("mascara")) sawMaskOn = true;
+  }
+  assert(sawMaskOn, "mascara pode entrar no draft com Ladina ativa");
+  const aDef = UNIT_BY_ID["assassino"];
+  const lDef = UNIT_BY_ID["lua"];
+  assert(
+    aDef.atk !== lDef.atk || aDef.hp !== lDef.hp || aDef.keywords.join() !== lDef.keywords.join(),
+    "assassino e lua diferentes",
+  );
+  const synW = synergiesFor([
+    { uid: 1, unitId: "broto", stars: 1 },
+    { uid: 2, unitId: "garca", stars: 1 },
+  ]);
+  const witch = synW.find((s) => s.kind === "classe" && s.id === "feiticeira")!;
+  assert(
+    witch.tier === 0 && !witch.tiers[0].grant?.includes("vampiro") && (witch.tiers[0].atk ?? 0) > 0,
+    "sinergia feiticeira soma ataque em vez de vampiro",
+  );
+  const rForja1 = simulate(
+    [
+      { uid: 1, unitId: "hero_forja", stars: 1 },
+      { uid: 2, unitId: "faisca", stars: 1 },
+      { uid: 3, unitId: "asa", stars: 1 },
+    ],
+    [{ uid: 4, unitId: "tartaruga", stars: 1 }],
+    11,
+    3,
+  );
+  assert(rForja1.startA.filter((f) => f.escudo).length === 1, "forja da Escudo a 1 aliado");
+}
+console.log("v1.3.2 ok: mascara no draft, forja, assassino e feiticeira");

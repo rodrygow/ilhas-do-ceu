@@ -227,7 +227,10 @@ export class Match {
     this.refreshesThisRound = 0;
     this.shop = this.rollShop();
     if (newLevel > prevLevel) {
-      const pool: ItemId[] = ITEMS.map((it) => it.id);
+      // Máscara só entra na escolha se a classe Ladina estiver ativa na partida.
+      const pool: ItemId[] = ITEMS
+        .filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina"))
+        .map((it) => it.id);
       shuffle(pool, this.rand);
       this.levelDraft = pool.slice(0, 3);
     } else {

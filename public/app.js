@@ -55,7 +55,7 @@ var UNITS = [
   { id: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", cls: "fera", race: "besta", atk: 5, hp: 5, keywords: ["rajada"], icon: "\uD83D\uDC3A", art: "lobo" },
   { id: "paladino", name: "Paladino do Céu", cost: 4, rarity: "epica", cls: "guardiao", race: "humano", atk: 5, hp: 6, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDEE1️" },
   { id: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", cls: "feiticeira", race: "elfo", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨", art: "faisca" },
-  { id: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", cls: "ladina", race: "humano", atk: 5, hp: 4, keywords: ["rajada"], icon: "\uD83D\uDDE1️" },
+  { id: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", cls: "ladina", race: "humano", atk: 6, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDDE1️" },
   { id: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", cls: "ladina", race: "elfo", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "\uD83C\uDFAD", art: "ladina" },
   { id: "tita", name: "Titã de Névoa", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 5, hp: 10, keywords: ["provocar", "escudo"], icon: "\uD83D\uDDFF" },
   { id: "estrela", name: "Estrela Cadente", cost: 5, rarity: "lendaria", cls: "feiticeira", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "ultimo_suspiro"], icon: "\uD83C\uDF20" },
@@ -65,7 +65,7 @@ var UNITS = [
   { id: "mestre_ladrao", name: "Mestre dos Ladrões", cost: 5, rarity: "lendaria", cls: "ladina", race: "humano", atk: 7, hp: 5, keywords: ["vampiro", "reviver"], icon: "\uD83D\uDDE1️" },
   { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "\uD83E\uDD8A", art: "raposa" },
   { id: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: [], icon: "\uD83C\uDF2A️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
-  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a até 2 aliados." } },
+  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } },
   { id: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", cls: null, race: null, atk: 3, hp: 6, keywords: [], icon: "\uD83C\uDF11", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } }
 ];
 var UNIT_BY_ID = Object.fromEntries(UNITS.map((u) => [u.id, u]));
@@ -140,8 +140,8 @@ var CLASSES = [
     name: "Feiticeira",
     icon: "✨",
     tiers: [
-      { need: 2, text: "Feiticeiras ganham Vampiro", grant: ["vampiro"] },
-      { need: 4, text: "Feiticeiras ganham Vampiro e +3❤", hp: 3, grant: ["vampiro"] }
+      { need: 2, text: "Feiticeiras ganham +2⚔", atk: 2 },
+      { need: 4, text: "Feiticeiras ganham +4⚔ e +2❤", atk: 4, hp: 2 }
     ]
   },
   {
@@ -463,7 +463,7 @@ function simulate(teamA, teamB, seed, round) {
           continue;
         f.hp -= cost;
         shuffle(canShield, rand);
-        const targets = canShield.slice(0, 2);
+        const targets = canShield.slice(0, 1);
         for (const t of targets)
           t.escudo = true;
         const names = targets.map((t) => t.name).join(" e ");
@@ -744,7 +744,7 @@ class Match {
     this.refreshesThisRound = 0;
     this.shop = this.rollShop();
     if (newLevel > prevLevel) {
-      const pool = ITEMS.map((it) => it.id);
+      const pool = ITEMS.filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina")).map((it) => it.id);
       shuffle(pool, this.rand);
       this.levelDraft = pool.slice(0, 3);
     } else {
@@ -1711,7 +1711,7 @@ function restoreTournamentState(raw) {
   if (Array.isArray(m.levelDraft)) {
     const draft = [];
     for (const x of m.levelDraft.slice(0, 3)) {
-      if (typeof x === "string" && ITEM_BY_ID[x] && !draft.includes(x)) {
+      if (typeof x === "string" && ITEM_BY_ID[x] && !draft.includes(x) && (x !== "mascara" || t.match.rules.classes.includes("ladina"))) {
         draft.push(x);
       }
     }
@@ -1732,7 +1732,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.1";
+var APP_VERSION = "1.3.2";
 
 // src/main.ts
 var root = document.getElementById("app");

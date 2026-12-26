@@ -1732,7 +1732,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.0";
+var APP_VERSION = "1.3.1";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -1947,7 +1947,10 @@ function homeHtml() {
     </section>
     <section class="panel play-panel">
       <button class="btn primary bigbtn" data-act="play" ${deckErr ? "disabled" : ""}>▶ Jogar</button>
-      ${canContinue ? `<button class="btn bigbtn" data-act="continue-run">▶ Continuar torneio</button>
+      ${canContinue ? `<div class="actions">
+        <button class="btn primary bigbtn" data-act="continue-run">▶ Continuar torneio</button>
+        <button class="btn" data-act="abandon-run">Abandonar torneio</button>
+      </div>
       <p class="muted">${esc(runLabel(savedRun.state))}</p>` : ""}
       <p class="muted">Torneio com 16 jogadores: Grupos A e B (8 cada) → fase de vidas (3 ❤).</p>
       <div class="home-menu">
@@ -2179,6 +2182,47 @@ function clearSavedRun() {
   const acc = account;
   const pin = sessionPin;
   api("/api/tournament/save", { username: acc.username, pin, state: null });
+}
+async function backToHome() {
+  if (!account || busy)
+    return;
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const t = tour;
+  const token = runToken;
+  if (t && !t.finished) {
+    busy = true;
+    await saveRunNow();
+    busy = false;
+    if (runToken !== token)
+      return;
+  }
+  stopTimer();
+  battle = null;
+  ghostLoading = false;
+  tour = null;
+  homeMsg = savedRun ? "ok:Torneio salvo. Use Continuar torneio para voltar." : "err:Não deu para salvar o torneio. Tente de novo.";
+  screen = "home";
+  render();
+}
+function abandonRun() {
+  if (!window.confirm("Abandonar o torneio? O torneio salvo será apagado."))
+    return;
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  runToken++;
+  stopTimer();
+  battle = null;
+  ghostLoading = false;
+  tour = null;
+  clearSavedRun();
+  homeMsg = "ok:Torneio abandonado.";
+  screen = "home";
+  render();
 }
 function queueSave() {
   if (!account || !tour || tour.finished)
@@ -2562,6 +2606,8 @@ function recruitHtml() {
         <div class="field-row" data-drop="field" data-i="${FIELD_SIZE}">${fieldHtml()}</div>
         <div class="actions">
           <button class="btn primary" data-act="fight" ${ghostLoading ? "disabled" : ""}>Pronto — Lutar! ⚔</button>
+          <button class="btn" data-act="back-home" ${busy ? "disabled" : ""}>Voltar ao início</button>
+          <button class="btn" data-act="abandon-run" ${busy ? "disabled" : ""}>Abandonar torneio</button>
         </div>
       </section>
       <section class="panel">
@@ -2937,7 +2983,8 @@ function loadHtml() {
         </div>
       </div>
       ${ready ? `<p class="load-ready">Nesta partida: <b>${r.classes.length} classes</b>, <b>${r.races.length} raças</b> e <b>1 neutra</b>. A loja só vende cartas do seu deck que obedecem a estas regras.</p>
-        <div class="actions"><button class="btn primary bigbtn" data-act="enter-tournament">Entrar no torneio ▶</button></div>` : `<div class="load-bar"><i></i></div><p class="muted">Sorteando 3 classes, 3 raças e 1 carta neutra…</p>`}
+        <div class="actions"><button class="btn primary bigbtn" data-act="enter-tournament">Entrar no torneio ▶</button></div>` : `<div class="load-bar"><i></i></div><p class="muted">Sorteando 3 classes, 3 raças e 1 carta neutra…</p>
+        <p class="muted">Se o servidor estiver acordando, pode levar até ~1 min. Aguarde.</p>`}
     </section>
   </div>`;
 }
@@ -3022,7 +3069,7 @@ async function exchangeFragments(cardId) {
 }
 function render() {
   if (screen === "loading") {
-    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando… · versão v${APP_VERSION}</p></div>`;
+    root.innerHTML = `<div class="auth-wrap"><h1>Ilhas do Céu</h1><p class="muted">Carregando… · versão v${APP_VERSION}</p><p class="muted">Se o servidor estiver acordando, pode levar até ~1 min.</p></div>`;
   } else if (screen === "auth") {
     root.innerHTML = authHtml();
   } else if (screen === "home") {
@@ -3187,6 +3234,12 @@ document.addEventListener("click", (ev) => {
       break;
     case "continue-run":
       continueTournament();
+      break;
+    case "back-home":
+      backToHome();
+      break;
+    case "abandon-run":
+      abandonRun();
       break;
     case "home":
       stopTimer();

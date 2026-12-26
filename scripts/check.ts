@@ -6,6 +6,8 @@ import {
   RARITY_ORDER,
   UNITS,
   UNIT_BY_ID,
+  adjacentSlots,
+  fieldAdjacencies,
   isAvailable,
   makeFighter,
   makeRules,
@@ -27,6 +29,8 @@ import {
   POINTS_WIN,
   QUALIFY_PER_GROUP,
   Tournament,
+  restoreTournamentState,
+  saveTournamentState,
 } from "../src/tournament";
 import {
   BOOSTER_COST,
@@ -101,11 +105,11 @@ assert(rSolo.startA[0].atk === UNIT_BY_ID["faisca"].atk, "1 ladina nao ativa sin
 // raças, mercenário neutro
 assert(
   UNITS.every((u) =>
-    u.id === "mercenario" ? u.cls === null && u.race === null : u.cls !== null && u.race !== null,
+    u.id === "mercenario" || u.hero ? u.cls === null && u.race === null : u.cls !== null && u.race !== null,
   ),
-  "toda carta tem classe e raca, menos o mercenario neutro",
+  "toda carta tem classe e raca, menos o mercenario e os herois",
 );
-assert(UNITS.filter((u) => u.cls === null).length === 1, "so 1 carta neutra (mercenario)");
+assert(UNITS.filter((u) => !u.hero && u.cls === null).length === 1, "so 1 carta neutra comum (mercenario)");
 const twoElfos: UnitInst[] = [
   { uid: 1, unitId: "faisca", stars: 1 }, // ladina/elfo
   { uid: 2, unitId: "broto", stars: 1 }, // feiticeira/elfo
@@ -157,17 +161,19 @@ assert(
 assert(SHOP_WEIGHTS[3][1] > SHOP_WEIGHTS[2][1] && SHOP_WEIGHTS[4][1] > SHOP_WEIGHTS[3][1], "chance do Nv 2 sobe com o nivel da loja");
 assert(SHOP_WEIGHTS[4][2] > SHOP_WEIGHTS[3][2] && SHOP_WEIGHTS[5][2] > SHOP_WEIGHTS[4][2], "chance do Nv 3 sobe com o nivel da loja");
 
-// botão Atualizar custa 3 na rodada 1 e 1 depois
+// botão Atualizar custa sempre 1; rodada 1 com 5 de ouro e limite de 2 atualizações
 const gShop = new Match(9);
 gShop.startRound();
-assert(REFRESH_COST === 1 && gShop.gold === 4 && gShop.refreshCost() === 3, "atualizar custa 3 na rodada 1 e comeca com 4");
+assert(REFRESH_COST === 1 && gShop.gold === 5 && gShop.refreshCost() === 1, "atualizar custa 1 em todas as rodadas e a rodada 1 comeca com 5");
 assert(
-  gShop.refresh() && gShop.gold === 1 && gShop.shop.every((id) => id !== null && UNIT_BY_ID[id].cost === 1),
-  "atualizar troca a loja e gasta 3 na rodada 1",
+  gShop.refresh() && gShop.gold === 4 && gShop.shop.every((id) => id !== null && UNIT_BY_ID[id].cost === 1),
+  "atualizar troca a loja e gasta 1 na rodada 1",
 );
-assert(!gShop.refresh() && gShop.gold === 1, "com 1 de ouro nao atualiza na rodada 1");
+assert(gShop.refresh() && gShop.gold === 3, "segunda atualizacao na rodada 1");
+assert(!gShop.canRefresh() && !gShop.refresh() && gShop.gold === 3, "limite de 2 atualizacoes na rodada 1");
 gShop.round = 2;
-assert(gShop.refresh() && gShop.gold === 0, "na rodada 2 atualizar gasta 1");
+gShop.gold = 1;
+assert(gShop.refreshCost() === 1 && gShop.refresh() && gShop.gold === 0, "na rodada 2 atualizar gasta 1");
 assert(!gShop.refresh() && gShop.gold === 0, "sem ouro nao atualiza");
 
 // artes do usuário usadas pelas cartas
@@ -187,7 +193,7 @@ assert(
 // 3) mão, campo, ordem, venda, itens
 const m = new Match(42);
 m.startRound();
-assert(m.round === 1 && m.gold === 4, "comeca com 4 de ouro");
+assert(m.round === 1 && m.gold === 5, "comeca com 5 de ouro");
 
 m.gold = 20;
 m.shop = ["faisca", "faisca", "faisca", "lobo", "lobo"];
@@ -239,7 +245,7 @@ assert(ITEM_BY_ID["mascara"].onlyClass === "ladina", "mascara e item de ladina")
 // mão cheia bloqueia compra; vender libera
 const m2 = new Match(7);
 m2.startRound();
-assert(m2.gold === 4, "outra partida tambem comeca com 4");
+assert(m2.gold === 5, "outra partida tambem comeca com 5");
 m2.gold = 100;
 const ids7 = ["broto", "pedrinha", "asa", "musgo", "faisca", "lobo", "tartaruga"];
 for (let k = 0; k < HAND_SIZE; k++) {
@@ -607,8 +613,8 @@ console.log(
   for (let r = 1; r <= 14; r++) {
     gDeck.round = r;
     for (const id of gDeck.rollShop()) {
-      assert(id && deck.includes(id), "loja com deck so vende cartas do deck");
-      assert(isAvailable(UNIT_BY_ID[id], gDeck.rules), "loja so vende carta liberada pelas regras");
+      assert(id && (deck.includes(id) || !!UNIT_BY_ID[id].hero), "loja com deck so vende cartas do deck e herois");
+      assert(isAvailable(UNIT_BY_ID[id], gDeck.rules) || !!UNIT_BY_ID[id].hero, "loja so vende carta liberada pelas regras");
     }
   }
   assert(gDeck.rules.classes.length === 3 && gDeck.rules.races.length === 3, "partida guarda as regras");
@@ -621,8 +627,13 @@ console.log(
     let guard = 0;
     while (!t.finished && guard++ < 80) {
       assert(
-        t.match.shop.every((id) => id === null || (starterDeck().includes(id) && isAvailable(UNIT_BY_ID[id], t.match.rules))),
-        "loja do torneio com deck so vende cartas do deck liberadas",
+        t.match.shop.every(
+          (id) =>
+            id === null ||
+            !!UNIT_BY_ID[id].hero ||
+            (starterDeck().includes(id) && isAvailable(UNIT_BY_ID[id], t.match.rules)),
+        ),
+        "loja do torneio com deck so vende cartas do deck liberadas e herois",
       );
       autoPlay(t.match);
       const out = t.resolveHumanFight();
@@ -734,3 +745,59 @@ function autoPlay(g: Match): void {
     if (fi >= 0) g.equipItem(k, fi);
   }
 }
+
+// 7) v1.3.0: level-up draft, heróis e adjacência
+{
+  const g = new Match(555);
+  g.startRound();
+  assert(g.levelDraft === null, "rodada 1 nao oferece item de nivel");
+  g.round = 1;
+  g.startRound(); // rodada 2: loja sobe para Nv 2
+  assert(g.shopLevel() === 2 && Array.isArray(g.levelDraft) && g.levelDraft.length === 3, "subir o nivel da loja oferece 3 itens");
+  const pick = g.levelDraft![0];
+  const itemsBefore = g.items.length;
+  assert(!g.chooseLevelItem("item_falso") && g.items.length === itemsBefore, "item fora da escolha e recusado");
+  assert(g.chooseLevelItem(pick) && g.items.length === itemsBefore + 1 && g.levelDraft === null, "escolhe 1 item e fecha a escolha");
+  assert(!g.chooseLevelItem(pick), "sem escolha pendente nao escolhe de novo");
+  g.round = 3;
+  g.startRound();
+  assert(g.shopLevel() === 3 && !!g.levelDraft && g.levelDraft.length === 3, "subir para Nv 3 oferece 3 itens");
+
+  // salvar/restaurar guarda a escolha pendente e as atualizações
+  const tSave = new Tournament(4321, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  tSave.startNextRound();
+  tSave.startNextRound();
+  assert(tSave.match.levelDraft !== null, "torneio guarda escolha pendente");
+  tSave.match.refresh();
+  const st = saveTournamentState(tSave);
+  const tr = restoreTournamentState(JSON.parse(JSON.stringify(st)));
+  assert(!!tr && tr.match.levelDraft?.length === 3 && tr.match.refreshesThisRound === 1, "restaura escolha pendente e atualizacoes");
+}
+{
+  const heroes = UNITS.filter((u) => u.hero);
+  assert(heroes.length === 3 && heroes.every((h) => h.cls === null && h.race === null && !!h.hero && !!h.rarity), "3 herois neutros com rarity");
+  assert(heroes.some((h) => h.hero!.role === "ativa") && heroes.some((h) => h.hero!.role === "passiva"), "herois ativos e passivos");
+  const rVento = simulate([{ uid: 1, unitId: "hero_vento", stars: 1 }], [{ uid: 2, unitId: "tartaruga", stars: 1 }], 7, 3);
+  assert(rVento.steps.length > 0 && rVento.steps[0].text.includes("Rajada de Vento"), "hero_vento usa a habilidade no inicio do combate");
+  assert(rVento.startA[0].atk === UNIT_BY_ID["hero_vento"].atk + 1 && rVento.startA[0].hp === UNIT_BY_ID["hero_vento"].hp - 1, "hero_vento paga 1 de vida e ganha +1 atk");
+  const rSombra = simulate([{ uid: 1, unitId: "hero_sombra", stars: 1 }, { uid: 2, unitId: "faisca", stars: 1 }], [{ uid: 3, unitId: "tartaruga", stars: 1 }], 7, 4);
+  assert(rSombra.steps[0].text.includes("Reviver"), "hero_sombra concede Reviver");
+  assert(rSombra.startA.some((f) => f.keywords.includes("reviver")), "reviver aplicado na abertura");
+  const rForja = simulate([{ uid: 1, unitId: "hero_forja", stars: 1 }, { uid: 2, unitId: "faisca", stars: 1 }], [{ uid: 3, unitId: "tartaruga", stars: 1 }], 7, 3);
+  assert(rForja.steps[0].text.includes("Escudo"), "hero_forja concede Escudo");
+  const gh = new Match(556);
+  gh.startRound();
+  assert(!gh.shopPool().some((u) => !!u.hero), "sem herois no T1");
+  gh.round = 4;
+  assert(gh.shopPool().some((u) => u.id === "hero_vento"), "herois entram na loja a partir do Nv 3");
+}
+{
+  const t1: UnitInst[] = [{ uid: 1, unitId: "faisca", stars: 1 }, { uid: 2, unitId: "gatuno", stars: 1 }];
+  assert(fieldAdjacencies(t1).length === 0, "adjacencia nao ativa no T1");
+  const alto: UnitInst[] = [{ uid: 1, unitId: "urso", stars: 1 }, { uid: 2, unitId: "garca", stars: 1 }];
+  assert(fieldAdjacencies(alto).length === 1 && fieldAdjacencies(alto)[0].a === 0 && fieldAdjacencies(alto)[0].b === 1, "adjacencia pronta para Nv 3+");
+  const herois: UnitInst[] = [{ uid: 1, unitId: "hero_vento", stars: 1 }, { uid: 2, unitId: "urso", stars: 1 }];
+  assert(fieldAdjacencies(herois).length === 0, "heroi fica fora da adjacencia");
+  assert(adjacentSlots(0).join(",") === "1" && adjacentSlots(5).join(",") === "4", "vizinhos dos espacos do campo");
+}
+console.log("v1.3.0 ok: level-up draft, herois e adjacencia");

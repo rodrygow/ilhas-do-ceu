@@ -572,6 +572,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
   if (path === "/api/fragments/exchange" && req.method === "POST") {
     const def = UNIT_BY_ID[str(body.cardId)];
     if (!def) return json({ error: "Carta desconhecida." }, 400);
+    if (def.hero) return json({ error: "Heróis entram pela loja da partida, não pela troca de fragmentos." }, 400);
     const cost = FRAGMENT_CARD_COST[def.rarity];
     const have = acc!.fragments?.[def.rarity] ?? 0;
     if ((acc!.collection[def.id] ?? 0) >= MAX_DECK_COPIES) {

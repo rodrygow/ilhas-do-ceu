@@ -2,6 +2,7 @@
 
 import {
   CLASSES,
+  ITEMS,
   UNITS,
   UNIT_BY_ID,
   canEquip,
@@ -47,16 +48,21 @@ export const SHOP_SIZE = 5;
 export const SELL_GOLD = 1;
 export const REFRESH_COST = 1;
 
-// Ouro por rodada: rodada 1 = 4 🪙, depois sobe 1 por rodada até 12.
+// Ouro por rodada: rodada 1 = 5 🪙, depois sobe 1 por rodada até 12.
 export function goldForRound(round: number): number {
-  if (round <= 1) return 4;
+  if (round <= 1) return 5;
   return Math.min(12, 2 + round);
 }
 
-// Custo do botão Atualizar: na rodada 1 custa 3 🪙, para o jogador
-// montar o time com o ouro e não torrar tudo em atualizações.
-export function refreshCostFor(round: number): number {
-  return round <= 1 ? 3 : REFRESH_COST;
+// Custo do botão Atualizar: sempre 🪙1 em todas as rodadas.
+export function refreshCostFor(_round: number): number {
+  return REFRESH_COST;
+}
+
+// Limite de atualizações por rodada: na rodada 1 são 2, para o jogador
+// montar o time e não torrar o ouro todo em atualizações. Depois, sem limite.
+export function maxRefreshesFor(round: number): number {
+  return round <= 1 ? 2 : Infinity;
 }
 
 // Nível da loja conforme a rodada (1 a 5).
@@ -94,6 +100,8 @@ export class Match {
   placement = 0;
   rules: MatchRules; // 3 classes, 3 raças e 1 neutra desta partida
   deck: string[] | null; // deck do jogador (fonte da loja); null = todas as cartas liberadas
+  refreshesThisRound = 0; // atualizações feitas nesta rodada (ver maxRefreshesFor)
+  levelDraft: ItemId[] | null = null; // escolha de item pendente ao subir o nível da loja
 
   constructor(
     seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -137,6 +145,25 @@ export class Match {
     return refreshCostFor(this.round);
   }
 
+  // Pode atualizar a loja? Precisa de ouro e estar dentro do limite da rodada.
+  canRefresh(): boolean {
+    return this.gold >= this.refreshCost() && this.refreshesThisRound < maxRefreshesFor(this.round);
+  }
+
+  maxRefreshes(): number {
+    return maxRefreshesFor(this.round);
+  }
+
+  // Escolhe 1 entre 3 itens ao subir o nível da loja.
+  chooseLevelItem(itemId: string): boolean {
+    if (!this.levelDraft) return false;
+    const idx = this.levelDraft.indexOf(itemId as ItemId);
+    if (idx < 0) return false;
+    this.items.push(itemId as ItemId);
+    this.levelDraft = null;
+    return true;
+  }
+
   // Nível da loja nesta rodada (1 a 5).
   shopLevel(): number {
     return shopLevel(this.round);
@@ -152,10 +179,17 @@ export class Match {
   // usa todas as cartas liberadas.
   shopPool(): UnitDef[] {
     const avail = unitsForRules(this.rules);
-    if (!this.deck) return avail;
-    const inDeck = new Set(this.deck);
-    const fromDeck = avail.filter((u) => inDeck.has(u.id));
-    return fromDeck.length > 0 ? fromDeck : avail;
+    let base = avail;
+    if (this.deck) {
+      const inDeck = new Set(this.deck);
+      const fromDeck = avail.filter((u) => inDeck.has(u.id));
+      if (fromDeck.length > 0) base = fromDeck;
+    }
+    // Heróis neutros entram pela loja a partir do nível da carta (nunca no T1).
+    const lvl = shopLevel(this.round);
+    const heroes = UNITS.filter((u) => !!u.hero && u.cost <= lvl);
+    const ids = new Set(base.map((u) => u.id));
+    return [...base, ...heroes.filter((h) => !ids.has(h.id))];
   }
 
   rollShop(): (string | null)[] {
@@ -184,10 +218,21 @@ export class Match {
   }
 
   // Começa a próxima rodada: dá o ouro, sorteia a loja e monta os times dos robôs.
+  // Ao subir o nível da loja, oferece 3 itens para escolher 1.
   startRound(): void {
+    const prevLevel = shopLevel(this.round);
     this.round++;
+    const newLevel = shopLevel(this.round);
     this.gold = this.goldForRound(this.round);
+    this.refreshesThisRound = 0;
     this.shop = this.rollShop();
+    if (newLevel > prevLevel) {
+      const pool: ItemId[] = ITEMS.map((it) => it.id);
+      shuffle(pool, this.rand);
+      this.levelDraft = pool.slice(0, 3);
+    } else {
+      this.levelDraft = null;
+    }
     for (const p of this.players) {
       if (!p.human && p.alive) p.field = this.botTeam(p.favClass, p.field);
     }
@@ -195,9 +240,10 @@ export class Match {
 
   // Botão Atualizar: troca as cartas da loja por outras. Custa refreshCost().
   refresh(): boolean {
+    if (!this.canRefresh()) return false;
     const cost = this.refreshCost();
-    if (this.gold < cost) return false;
     this.gold -= cost;
+    this.refreshesThisRound++;
     this.shop = this.rollShop();
     return true;
   }

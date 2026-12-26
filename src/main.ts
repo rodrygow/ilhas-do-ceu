@@ -5,6 +5,7 @@
 import {
   CLASSES,
   CLASS_BY_ID,
+  HEROES,
   ITEM_BY_ID,
   KEYWORD_NAME,
   KEYWORD_TEXT,
@@ -27,7 +28,7 @@ import {
   type UnitDef,
   type UnitInst,
 } from "./core";
-import { FIELD_SIZE, HAND_SIZE, Match, SELL_GOLD, refreshCostFor, shopLevel } from "./game";
+import { FIELD_SIZE, HAND_SIZE, Match, REFRESH_COST, SELL_GOLD, goldForRound, shopLevel } from "./game";
 import {
   AVATARS,
   BOOSTER_COST,
@@ -177,6 +178,12 @@ function raceChip(id: RaceId | null): string {
 
 function rarityChip(def: UnitDef): string {
   return `<span class="rar rar-${def.rarity}" title="Raridade ${RARITY_NAME[def.rarity]}">${RARITY_NAME[def.rarity]}</span>`;
+}
+
+function abilityHtml(def: UnitDef): string {
+  if (!def.hero) return "";
+  const label = def.hero.text.split(":")[0];
+  return `<div class="hero-ability" title="${esc(def.hero.text)}">✦ ${esc(label)}</div>`;
 }
 
 function itemChips(ids: ItemId[]): string {
@@ -783,6 +790,7 @@ function shopCardHtml(i: number): string {
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
+    ${abilityHtml(def)}
     <button class="btn buy" data-act="buy" data-i="${i}" ${can ? "" : "disabled"}>Comprar 🪙${def.cost}</button>
   </div>`;
 }
@@ -808,7 +816,12 @@ function fieldHtml(): string {
       <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
       <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
       ${keywordsHtml(f.keywords)}
+      ${abilityHtml(def)}
       ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
+      <div class="move-btns">
+        <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
+        <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
+      </div>
       <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender 🪙${SELL_GOLD}</button>
     </div>`);
   }
@@ -825,6 +838,7 @@ function handCardHtml(inst: UnitInst, i: number): string {
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
     ${keywordsHtml(f.keywords)}
+    ${abilityHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
     <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender 🪙${SELL_GOLD}</button>
   </div>`;
@@ -897,19 +911,27 @@ function helperHtml(): string {
     <div class="chips-line">${ruleCls}</div>
     <div class="chips-line">${ruleRaces}</div>
     <div class="chips-line"><span class="cls cls-neutro">${ndef.icon} ${ndef.name}</span></div>
-    <p class="muted">A loja vende só cartas do seu deck que obedecem a estas regras.</p>
+    <p class="muted">A loja vende cartas do seu deck que obedecem a estas regras. A partir do nível da carta, heróis neutros também aparecem na loja.</p>
+  </section>`;
+  const heroRows = HEROES.map(
+    (h) => `<li><b>${h.icon} ${h.name}</b> (Nv ${h.cost} · ${RARITY_NAME[h.rarity]}) — ${esc(h.hero!.text)}</li>`,
+  ).join("");
+  const heroesPanel = `<section class="panel">
+    <h2>Heróis <small>1 habilidade por herói</small></h2>
+    <ul>${heroRows}</ul>
   </section>`;
   return `<aside class="side">
     ${tournamentHtml()}
     ${rulesPanel}
+    ${heroesPanel}
     ${synergyHtml()}
     <section class="panel">
       <h2>Como jogar</h2>
       <ol>
-        <li>Você começa a rodada 1 com 🪙4. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
-        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto.</li>
-        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${refreshCostFor(1)} na rodada 1 e 🪙${refreshCostFor(2)} depois.</li>
-        <li>Arraste cartas da mão para o <b>campo</b> (6 espaços) e ordene como quiser. Atacam da esquerda para a direita.</li>
+        <li>Você começa a rodada 1 com 🪙${goldForRound(1)}. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
+        <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade ★ e dão um item: 🎭 <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda qualquer carta por 🪙${SELL_GOLD}.</li>
@@ -932,8 +954,31 @@ function helperHtml(): string {
   </aside>`;
 }
 
+function levelDraftHtml(): string {
+  const draft = match.levelDraft;
+  if (!draft) return "";
+  const cards = draft
+    .map((id) => {
+      const it = ITEM_BY_ID[id];
+      return `<button type="button" class="item-card" data-act="pick-level-item" data-v="${it.id}">
+        <div class="item-top"><span class="item-icon">${it.icon}</span><b>${it.name}</b></div>
+        <div class="item-desc">${it.desc}</div>
+      </button>`;
+    })
+    .join("");
+  return `<div class="overlay"><div class="overlay-card level-draft">
+    <h1>Loja subiu para o nível ${shopLevel(match.round)}!</h1>
+    <p>Escolha 1 item para guardar.</p>
+    <div class="draft-row">${cards}</div>
+  </div></div>`;
+}
+
 function recruitHtml(): string {
+  const limit = match.maxRefreshes();
+  const canRefresh = match.canRefresh();
+  const limitTxt = Number.isFinite(limit) ? ` (${match.refreshesThisRound}/${limit} nesta rodada)` : "";
   return `${headerHtml()}
+  ${match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
@@ -941,7 +986,7 @@ function recruitHtml(): string {
         <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
         <div class="shop-x">
           <span class="pill pill-gold shop-gold">🪙 <b>${match.gold}</b> ouro</span>
-          <button class="btn" data-act="refresh" ${match.gold >= match.refreshCost() ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa 🪙${match.refreshCost()}.">🔄 Atualizar loja 🪙${match.refreshCost()}</button>
+          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa 🪙${match.refreshCost()}.${limitTxt}">🔄 Atualizar loja 🪙${match.refreshCost()}${limitTxt}</button>
         </div>
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
@@ -1225,7 +1270,7 @@ function boosterRevealHtml(a: Account): string {
 // Loja de fragmentos: troca fragmentos da raridade por 1 cópia de uma carta.
 function fragmentShopHtml(a: Account): string {
   const order = (u: UnitDef) => RARITY_ORDER.indexOf(u.rarity);
-  const cards = [...UNITS].sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
+  const cards = UNITS.filter((u) => !u.hero).sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
   const costLine = RARITY_ORDER.map(
     (r) => `<div class="frag-chip rar-${r}"><span class="rar rar-${r}">${RARITY_NAME[r]}</span><b>💎 ${FRAGMENT_CARD_COST[r]}</b><small>por carta</small></div>`,
   ).join("");
@@ -1278,7 +1323,7 @@ function collectionHtml(): string {
   </div>`;
   let body: string;
   if (collTab === "loja") {
-    const total = UNITS.filter((u) => (a.collection[u.id] ?? 0) > 0).length;
+    const total = UNITS.filter((u) => !u.hero && (a.collection[u.id] ?? 0) > 0).length;
     body = `<section class="panel">
       <h2>Loja de boosters <small>cada booster tem ${BOOSTER_SIZE} cartas</small></h2>
       <div class="booster-panel">
@@ -1294,8 +1339,8 @@ function collectionHtml(): string {
       ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
     </section>
     <section class="panel">
-      <h2>Sua coleção <small>${total} de ${UNITS.length} cartas</small></h2>
-      <div class="coll-grid">${UNITS.map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
+      <h2>Sua coleção <small>${total} de ${UNITS.filter((u) => !u.hero).length} cartas</small></h2>
+      <div class="coll-grid">${UNITS.filter((u) => !u.hero).map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
     </section>
     ${fragmentShopHtml(a)}`;
   } else {
@@ -1503,6 +1548,7 @@ function finishBattle(): void {
 
 function startFight(): void {
   if (view !== "recruit" || !tour || tour.finished || ghostLoading) return;
+  if (match.levelDraft) return; // escolha de item pendente ao subir o nível da loja
   void submitTeam();
   const out: FightOutcome = tour.resolveHumanFight();
   diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
@@ -1731,6 +1777,26 @@ document.addEventListener("click", (ev) => {
       match.refresh();
       sel = null;
       render();
+      break;
+    case "pick-level-item":
+      if (match.chooseLevelItem(el.dataset.v ?? "")) {
+        sel = null;
+        render();
+      }
+      break;
+    case "field-left":
+      if (i > 0) {
+        match.moveFieldToSlot(i, i - 1);
+        sel = null;
+        render();
+      }
+      break;
+    case "field-right":
+      if (i < match.human.field.length - 1) {
+        match.moveFieldToSlot(i, i + 1);
+        sel = null;
+        render();
+      }
       break;
     case "pick-hand": {
       if (sel?.kind === "field") {

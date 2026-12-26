@@ -63,9 +63,13 @@ var UNITS = [
   { id: "arquimaga", name: "Arquimaga Élfica", cost: 5, rarity: "epica", cls: "feiticeira", race: "elfo", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" },
   { id: "general", name: "General Anão", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 6, hp: 9, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83E\uDE93" },
   { id: "mestre_ladrao", name: "Mestre dos Ladrões", cost: 5, rarity: "lendaria", cls: "ladina", race: "humano", atk: 7, hp: 5, keywords: ["vampiro", "reviver"], icon: "\uD83D\uDDE1️" },
-  { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "\uD83E\uDD8A", art: "raposa" }
+  { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "\uD83E\uDD8A", art: "raposa" },
+  { id: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: [], icon: "\uD83C\uDF2A️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
+  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a até 2 aliados." } },
+  { id: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", cls: null, race: null, atk: 3, hp: 6, keywords: [], icon: "\uD83C\uDF11", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } }
 ];
 var UNIT_BY_ID = Object.fromEntries(UNITS.map((u) => [u.id, u]));
+var HEROES = UNITS.filter((u) => !!u.hero);
 function statsFor(def, stars) {
   const mult = 2 ** (stars - 1);
   return { atk: def.atk * mult, hp: def.hp * mult };
@@ -221,11 +225,13 @@ function makeRules(seed) {
   const races = RACES.map((r) => r.id);
   shuffle(classes, rand);
   shuffle(races, rand);
-  const neutrals = UNITS.filter((u) => u.cls === null && u.race === null);
+  const neutrals = UNITS.filter((u) => !u.hero && u.cls === null && u.race === null);
   const neutralId = neutrals[Math.floor(rand() * neutrals.length)]?.id ?? "mercenario";
   return { classes: classes.slice(0, 3), races: races.slice(0, 3), neutralId };
 }
 function isAvailable(def, rules) {
+  if (def.hero)
+    return false;
   if (def.cls === null || def.race === null)
     return def.id === rules.neutralId;
   return rules.classes.includes(def.cls) && rules.races.includes(def.race);
@@ -298,6 +304,7 @@ function makeFighter(inst) {
     hp: s.hp + bonusHp,
     maxHp: s.hp + bonusHp,
     keywords,
+    hero: def.hero?.ability,
     escudo: keywords.includes("escudo"),
     revived: false,
     died: false,
@@ -350,8 +357,6 @@ function simulate(teamA, teamB, seed, round) {
   });
   applySynergies(A, teamA);
   applySynergies(B, teamB);
-  const startA = cloneAll(A);
-  const startB = cloneAll(B);
   const steps = [];
   const alive = (arr) => arr.filter((f) => f.hp > 0);
   let turn;
@@ -396,6 +401,98 @@ function simulate(teamA, teamB, seed, round) {
       }
     }
   };
+  const heroOpenings = (side) => {
+    const own = side === "a" ? A : B;
+    const foe = side === "a" ? B : A;
+    for (const f of own) {
+      if (f.hp <= 0 || !f.hero)
+        continue;
+      if (f.hero === "vento") {
+        const cost = 1;
+        if (f.hp <= cost)
+          continue;
+        f.hp -= cost;
+        f.atk += 1;
+        const targets = alive(foe);
+        const extra = [];
+        if (targets.length === 0) {
+          steps.push({
+            text: `${f.name} paga ${cost}❤ (Rajada de Vento) e ganha +1⚔`,
+            a: cloneAll(A),
+            b: cloneAll(B),
+            hit: { side, attacker: f.uid, target: f.uid, damage: 0, healed: 0, blocked: false, killed: false }
+          });
+          continue;
+        }
+        const t = targets[Math.floor(rand() * targets.length)];
+        let blocked = false;
+        let damage = 2;
+        if (t.escudo) {
+          t.escudo = false;
+          blocked = true;
+          damage = 0;
+        } else {
+          t.hp -= 2;
+        }
+        const killed = t.hp <= 0;
+        if (killed)
+          processDeaths(extra);
+        const parts = [`${f.name} paga ${cost}❤ (Rajada de Vento) e ganha +1⚔`];
+        if (blocked)
+          parts.push(`ataca ${t.name}, mas o Escudo bloqueia`);
+        else {
+          parts.push(`causa 2⚔ a ${t.name}`);
+          if (killed)
+            parts.push(`${t.name} caiu`);
+          else
+            parts.push(`agora ${t.hp}❤`);
+        }
+        parts.push(...extra);
+        steps.push({
+          text: parts.join(" · "),
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: t.uid, damage, healed: 0, blocked, killed }
+        });
+      } else if (f.hero === "forja") {
+        const cost = 1;
+        if (f.hp <= cost)
+          continue;
+        const canShield = alive(own).filter((x) => !x.escudo);
+        if (canShield.length === 0)
+          continue;
+        f.hp -= cost;
+        shuffle(canShield, rand);
+        const targets = canShield.slice(0, 2);
+        for (const t of targets)
+          t.escudo = true;
+        const names = targets.map((t) => t.name).join(" e ");
+        steps.push({
+          text: `${f.name} paga ${cost}❤ (Forja): concede Escudo a ${names}`,
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: targets[0].uid, damage: 0, healed: 0, blocked: false, killed: false }
+        });
+      } else if (f.hero === "sombra") {
+        const canRevive = alive(own).filter((x) => !x.keywords.includes("reviver"));
+        if (canRevive.length === 0)
+          continue;
+        const t = canRevive[Math.floor(rand() * canRevive.length)];
+        t.keywords.push("reviver");
+        steps.push({
+          text: `${f.name} (Sombra) concede Reviver a ${t.name}`,
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: t.uid, damage: 0, healed: 0, blocked: false, killed: false }
+        });
+      }
+    }
+  };
+  heroOpenings("a");
+  heroOpenings("b");
+  processDeaths([]);
+  const startA = cloneAll(A);
+  const startB = cloneAll(B);
   while (alive(A).length > 0 && alive(B).length > 0 && attacks < MAX_ATTACKS && !stalemate) {
     const own = turn === "a" ? A : B;
     const foe = turn === "a" ? B : A;
@@ -498,11 +595,14 @@ var SELL_GOLD = 1;
 var REFRESH_COST = 1;
 function goldForRound(round) {
   if (round <= 1)
-    return 4;
+    return 5;
   return Math.min(12, 2 + round);
 }
-function refreshCostFor(round) {
-  return round <= 1 ? 3 : REFRESH_COST;
+function refreshCostFor(_round) {
+  return REFRESH_COST;
+}
+function maxRefreshesFor(round) {
+  return round <= 1 ? 2 : Infinity;
 }
 function shopLevel(round) {
   if (round <= 1)
@@ -538,6 +638,8 @@ class Match {
   placement = 0;
   rules;
   deck;
+  refreshesThisRound = 0;
+  levelDraft = null;
   constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
@@ -573,6 +675,22 @@ class Match {
   refreshCost() {
     return refreshCostFor(this.round);
   }
+  canRefresh() {
+    return this.gold >= this.refreshCost() && this.refreshesThisRound < maxRefreshesFor(this.round);
+  }
+  maxRefreshes() {
+    return maxRefreshesFor(this.round);
+  }
+  chooseLevelItem(itemId) {
+    if (!this.levelDraft)
+      return false;
+    const idx = this.levelDraft.indexOf(itemId);
+    if (idx < 0)
+      return false;
+    this.items.push(itemId);
+    this.levelDraft = null;
+    return true;
+  }
   shopLevel() {
     return shopLevel(this.round);
   }
@@ -582,11 +700,17 @@ class Match {
   }
   shopPool() {
     const avail = unitsForRules(this.rules);
-    if (!this.deck)
-      return avail;
-    const inDeck = new Set(this.deck);
-    const fromDeck = avail.filter((u) => inDeck.has(u.id));
-    return fromDeck.length > 0 ? fromDeck : avail;
+    let base = avail;
+    if (this.deck) {
+      const inDeck = new Set(this.deck);
+      const fromDeck = avail.filter((u) => inDeck.has(u.id));
+      if (fromDeck.length > 0)
+        base = fromDeck;
+    }
+    const lvl = shopLevel(this.round);
+    const heroes = UNITS.filter((u) => !!u.hero && u.cost <= lvl);
+    const ids = new Set(base.map((u) => u.id));
+    return [...base, ...heroes.filter((h) => !ids.has(h.id))];
   }
   rollShop() {
     const weights = SHOP_WEIGHTS[shopLevel(this.round)] ?? [1];
@@ -613,19 +737,30 @@ class Match {
     return out;
   }
   startRound() {
+    const prevLevel = shopLevel(this.round);
     this.round++;
+    const newLevel = shopLevel(this.round);
     this.gold = this.goldForRound(this.round);
+    this.refreshesThisRound = 0;
     this.shop = this.rollShop();
+    if (newLevel > prevLevel) {
+      const pool = ITEMS.map((it) => it.id);
+      shuffle(pool, this.rand);
+      this.levelDraft = pool.slice(0, 3);
+    } else {
+      this.levelDraft = null;
+    }
     for (const p of this.players) {
       if (!p.human && p.alive)
         p.field = this.botTeam(p.favClass, p.field);
     }
   }
   refresh() {
-    const cost = this.refreshCost();
-    if (this.gold < cost)
+    if (!this.canRefresh())
       return false;
+    const cost = this.refreshCost();
     this.gold -= cost;
+    this.refreshesThisRound++;
     this.shop = this.rollShop();
     return true;
   }
@@ -984,10 +1119,10 @@ var FRAGMENT_CARD_COST = {
 var FRAGMENT_COST_TEXT = "Comum 10 · Rara 20 · Épica 40 · Lendária 80";
 var BOOSTER_ODDS_TEXT = "3 comuns, 2 raras e 1 especial (60% rara · 30% épica · 10% lendária)";
 var CARDS_BY_RARITY = {
-  comum: UNITS.filter((u) => u.rarity === "comum").map((u) => u.id),
-  rara: UNITS.filter((u) => u.rarity === "rara").map((u) => u.id),
-  epica: UNITS.filter((u) => u.rarity === "epica").map((u) => u.id),
-  lendaria: UNITS.filter((u) => u.rarity === "lendaria").map((u) => u.id)
+  comum: UNITS.filter((u) => !u.hero && u.rarity === "comum").map((u) => u.id),
+  rara: UNITS.filter((u) => !u.hero && u.rarity === "rara").map((u) => u.id),
+  epica: UNITS.filter((u) => !u.hero && u.rarity === "epica").map((u) => u.id),
+  lendaria: UNITS.filter((u) => !u.hero && u.rarity === "lendaria").map((u) => u.id)
 };
 function starterDeck() {
   return ["faisca", "gatuno", "pedrinha", "asa", "broto", "escudeiro", "curandeira", "lobo", "urso", "garca"];
@@ -1392,7 +1527,9 @@ function saveTournamentState(t) {
       items: [...t.match.items],
       field: copyUnits(t.match.human.field),
       nextUid: t.match.nextUid,
-      deck: t.match.deck ? [...t.match.deck] : null
+      deck: t.match.deck ? [...t.match.deck] : null,
+      refreshes: t.match.refreshesThisRound,
+      levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null
     },
     entrants: t.entrants.map((e) => ({
       id: e.id,
@@ -1569,6 +1706,18 @@ function restoreTournamentState(raw) {
   t.match.human.field = field;
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
+  t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
+  t.match.levelDraft = null;
+  if (Array.isArray(m.levelDraft)) {
+    const draft = [];
+    for (const x of m.levelDraft.slice(0, 3)) {
+      if (typeof x === "string" && ITEM_BY_ID[x] && !draft.includes(x)) {
+        draft.push(x);
+      }
+    }
+    if (draft.length > 0)
+      t.match.levelDraft = draft;
+  }
   let maxUid = 0;
   for (const u of [...t.match.hand, ...t.match.human.field])
     maxUid = Math.max(maxUid, u.uid);
@@ -1583,7 +1732,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.2.1";
+var APP_VERSION = "1.3.0";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -1667,6 +1816,12 @@ function raceChip(id) {
 }
 function rarityChip(def) {
   return `<span class="rar rar-${def.rarity}" title="Raridade ${RARITY_NAME[def.rarity]}">${RARITY_NAME[def.rarity]}</span>`;
+}
+function abilityHtml(def) {
+  if (!def.hero)
+    return "";
+  const label = def.hero.text.split(":")[0];
+  return `<div class="hero-ability" title="${esc(def.hero.text)}">✦ ${esc(label)}</div>`;
 }
 function itemChips(ids) {
   return ids.map((id) => {
@@ -2221,6 +2376,7 @@ function shopCardHtml(i) {
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
+    ${abilityHtml(def)}
     <button class="btn buy" data-act="buy" data-i="${i}" ${can ? "" : "disabled"}>Comprar \uD83E\uDE99${def.cost}</button>
   </div>`;
 }
@@ -2245,7 +2401,12 @@ function fieldHtml() {
       <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
       <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
       ${keywordsHtml(f.keywords)}
+      ${abilityHtml(def)}
       ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
+      <div class="move-btns">
+        <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
+        <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
+      </div>
       <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender \uD83E\uDE99${SELL_GOLD}</button>
     </div>`);
   }
@@ -2261,6 +2422,7 @@ function handCardHtml(inst, i) {
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
     ${keywordsHtml(f.keywords)}
+    ${abilityHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
     <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender \uD83E\uDE99${SELL_GOLD}</button>
   </div>`;
@@ -2321,19 +2483,25 @@ function helperHtml() {
     <div class="chips-line">${ruleCls}</div>
     <div class="chips-line">${ruleRaces}</div>
     <div class="chips-line"><span class="cls cls-neutro">${ndef.icon} ${ndef.name}</span></div>
-    <p class="muted">A loja vende só cartas do seu deck que obedecem a estas regras.</p>
+    <p class="muted">A loja vende cartas do seu deck que obedecem a estas regras. A partir do nível da carta, heróis neutros também aparecem na loja.</p>
+  </section>`;
+  const heroRows = HEROES.map((h) => `<li><b>${h.icon} ${h.name}</b> (Nv ${h.cost} · ${RARITY_NAME[h.rarity]}) — ${esc(h.hero.text)}</li>`).join("");
+  const heroesPanel = `<section class="panel">
+    <h2>Heróis <small>1 habilidade por herói</small></h2>
+    <ul>${heroRows}</ul>
   </section>`;
   return `<aside class="side">
     ${tournamentHtml()}
     ${rulesPanel}
+    ${heroesPanel}
     ${synergyHtml()}
     <section class="panel">
       <h2>Como jogar</h2>
       <ol>
-        <li>Você começa a rodada 1 com \uD83E\uDE994. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
-        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto.</li>
-        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${refreshCostFor(1)} na rodada 1 e \uD83E\uDE99${refreshCostFor(2)} depois.</li>
-        <li>Arraste cartas da mão para o <b>campo</b> (6 espaços) e ordene como quiser. Atacam da esquerda para a direita.</li>
+        <li>Você começa a rodada 1 com \uD83E\uDE99${goldForRound(1)}. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
+        <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade ★ e dão um item: \uD83C\uDFAD <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda qualquer carta por \uD83E\uDE99${SELL_GOLD}.</li>
@@ -2355,8 +2523,29 @@ function helperHtml() {
     </section>
   </aside>`;
 }
+function levelDraftHtml() {
+  const draft = match.levelDraft;
+  if (!draft)
+    return "";
+  const cards = draft.map((id) => {
+    const it = ITEM_BY_ID[id];
+    return `<button type="button" class="item-card" data-act="pick-level-item" data-v="${it.id}">
+        <div class="item-top"><span class="item-icon">${it.icon}</span><b>${it.name}</b></div>
+        <div class="item-desc">${it.desc}</div>
+      </button>`;
+  }).join("");
+  return `<div class="overlay"><div class="overlay-card level-draft">
+    <h1>Loja subiu para o nível ${shopLevel(match.round)}!</h1>
+    <p>Escolha 1 item para guardar.</p>
+    <div class="draft-row">${cards}</div>
+  </div></div>`;
+}
 function recruitHtml() {
+  const limit = match.maxRefreshes();
+  const canRefresh = match.canRefresh();
+  const limitTxt = Number.isFinite(limit) ? ` (${match.refreshesThisRound}/${limit} nesta rodada)` : "";
   return `${headerHtml()}
+  ${match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
@@ -2364,7 +2553,7 @@ function recruitHtml() {
         <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
         <div class="shop-x">
           <span class="pill pill-gold shop-gold">\uD83E\uDE99 <b>${match.gold}</b> ouro</span>
-          <button class="btn" data-act="refresh" ${match.gold >= match.refreshCost() ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${match.refreshCost()}.">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}</button>
+          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${match.refreshCost()}.${limitTxt}">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}${limitTxt}</button>
         </div>
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
@@ -2619,7 +2808,7 @@ function boosterRevealHtml(a) {
 }
 function fragmentShopHtml(a) {
   const order = (u) => RARITY_ORDER.indexOf(u.rarity);
-  const cards = [...UNITS].sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
+  const cards = UNITS.filter((u) => !u.hero).sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
   const costLine = RARITY_ORDER.map((r) => `<div class="frag-chip rar-${r}"><span class="rar rar-${r}">${RARITY_NAME[r]}</span><b>\uD83D\uDC8E ${FRAGMENT_CARD_COST[r]}</b><small>por carta</small></div>`).join("");
   const rows = cards.map((def) => {
     const have = a.collection[def.id] ?? 0;
@@ -2664,7 +2853,7 @@ function collectionHtml() {
   </div>`;
   let body;
   if (collTab === "loja") {
-    const total = UNITS.filter((u) => (a.collection[u.id] ?? 0) > 0).length;
+    const total = UNITS.filter((u) => !u.hero && (a.collection[u.id] ?? 0) > 0).length;
     body = `<section class="panel">
       <h2>Loja de boosters <small>cada booster tem ${BOOSTER_SIZE} cartas</small></h2>
       <div class="booster-panel">
@@ -2680,8 +2869,8 @@ function collectionHtml() {
       ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
     </section>
     <section class="panel">
-      <h2>Sua coleção <small>${total} de ${UNITS.length} cartas</small></h2>
-      <div class="coll-grid">${UNITS.map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
+      <h2>Sua coleção <small>${total} de ${UNITS.filter((u) => !u.hero).length} cartas</small></h2>
+      <div class="coll-grid">${UNITS.filter((u) => !u.hero).map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
     </section>
     ${fragmentShopHtml(a)}`;
   } else {
@@ -2885,6 +3074,8 @@ function finishBattle() {
 }
 function startFight() {
   if (view !== "recruit" || !tour || tour.finished || ghostLoading)
+    return;
+  if (match.levelDraft)
     return;
   submitTeam();
   const out = tour.resolveHumanFight();
@@ -3106,6 +3297,26 @@ document.addEventListener("click", (ev) => {
       match.refresh();
       sel = null;
       render();
+      break;
+    case "pick-level-item":
+      if (match.chooseLevelItem(el.dataset.v ?? "")) {
+        sel = null;
+        render();
+      }
+      break;
+    case "field-left":
+      if (i > 0) {
+        match.moveFieldToSlot(i, i - 1);
+        sel = null;
+        render();
+      }
+      break;
+    case "field-right":
+      if (i < match.human.field.length - 1) {
+        match.moveFieldToSlot(i, i + 1);
+        sel = null;
+        render();
+      }
       break;
     case "pick-hand": {
       if (sel?.kind === "field") {

@@ -18,6 +18,18 @@ export const RARITY_NAME: Record<Rarity, string> = {
 
 export const RARITY_ORDER: Rarity[] = ["comum", "rara", "epica", "lendaria"];
 
+// Heróis: 1 habilidade por herói (ativa com custo ou passiva).
+// O campo rarity fica pronto para o futuro (comum, rara, épica, lendária).
+export type HeroRole = "ativa" | "passiva";
+export type HeroAbility = "vento" | "forja" | "sombra";
+
+export interface HeroDef {
+  role: HeroRole;
+  ability: HeroAbility;
+  cost?: number; // custo em ❤ da habilidade ativa
+  text: string;
+}
+
 export interface UnitDef {
   id: string;
   name: string;
@@ -30,6 +42,7 @@ export interface UnitDef {
   keywords: Keyword[];
   icon: string; // emoji provisório; a arte em assets/units/<id>.png|jpg|webp substitui
   art?: string; // id do arquivo de arte em assets/units (padrão = id da carta)
+  hero?: HeroDef; // herói: carta neutra com 1 habilidade
 }
 
 export const KEYWORD_TEXT: Record<Keyword, string> = {
@@ -99,11 +112,53 @@ export const UNITS: UnitDef[] = [
   { id: "general", name: "General Anão", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 6, hp: 9, keywords: ["provocar", "ultimo_suspiro"], icon: "🪓" },
   { id: "mestre_ladrao", name: "Mestre dos Ladrões", cost: 5, rarity: "lendaria", cls: "ladina", race: "humano", atk: 7, hp: 5, keywords: ["vampiro", "reviver"], icon: "🗡️" },
   { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "🦊", art: "raposa" },
+  // heróis neutros (sem arte: usa o emoji). 1 habilidade por herói.
+  { id: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: [], icon: "🌪️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
+  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "🔨", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a até 2 aliados." } },
+  { id: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", cls: null, race: null, atk: 3, hp: 6, keywords: [], icon: "🌑", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } },
 ];
 
 export const UNIT_BY_ID: Record<string, UnitDef> = Object.fromEntries(
   UNITS.map((u) => [u.id, u]),
 );
+
+export const HEROES: UnitDef[] = UNITS.filter((u) => !!u.hero);
+
+// ---------- adjacência do campo (pronta para efeitos futuros) ----------
+// Espaços vizinhos no campo (1-2, 2-3, ...). Só vale para unidades não-heróis
+// de tier/raridade superior (Nv 3+, rara ou melhor). Ainda não é ativada em
+// efeitos: no T1 (só Nv 1) nada acontece.
+export const ADJACENCY_MIN_COST = 3;
+
+export function adjacencyEligible(def: UnitDef): boolean {
+  return !def.hero && def.cost >= ADJACENCY_MIN_COST && def.rarity !== "comum";
+}
+
+export function adjacentSlots(slot: number, size = 6): number[] {
+  const out: number[] = [];
+  if (slot > 0 && slot < size) out.push(slot - 1);
+  if (slot >= 0 && slot + 1 < size) out.push(slot + 1);
+  return out;
+}
+
+// Pares vizinhos do campo em que as duas unidades podem usar adjacência.
+export function fieldAdjacencies(
+  team: UnitInst[],
+  size = 6,
+): { a: number; b: number; unitA: UnitInst; unitB: UnitInst }[] {
+  const out: { a: number; b: number; unitA: UnitInst; unitB: UnitInst }[] = [];
+  for (let i = 0; i + 1 < Math.min(size, team.length); i++) {
+    const ua = team[i];
+    const ub = team[i + 1];
+    if (!ua || !ub) continue;
+    const da = UNIT_BY_ID[ua.unitId];
+    const db = UNIT_BY_ID[ub.unitId];
+    if (!da || !db) continue;
+    if (!adjacencyEligible(da) || !adjacencyEligible(db)) continue;
+    out.push({ a: i, b: i + 1, unitA: ua, unitB: ub });
+  }
+  return out;
+}
 
 // Unidade na mão ou no campo do jogador (o que persiste entre rodadas).
 export interface UnitInst {
@@ -326,14 +381,16 @@ export function makeRules(seed: number): MatchRules {
   const races = RACES.map((r) => r.id);
   shuffle(classes, rand);
   shuffle(races, rand);
-  const neutrals = UNITS.filter((u) => u.cls === null && u.race === null);
+  const neutrals = UNITS.filter((u) => !u.hero && u.cls === null && u.race === null);
   const neutralId = neutrals[Math.floor(rand() * neutrals.length)]?.id ?? "mercenario";
   return { classes: classes.slice(0, 3), races: races.slice(0, 3), neutralId };
 }
 
 // Uma carta só entra na partida se a classe e a raça dela estiverem ativas.
 // Carta neutra só entra se for a neutra sorteada para a partida.
+// Heróis são especiais: ficam fora das regras e entram pela loja (ver game.ts).
 export function isAvailable(def: UnitDef, rules: MatchRules): boolean {
+  if (def.hero) return false;
   if (def.cls === null || def.race === null) return def.id === rules.neutralId;
   return rules.classes.includes(def.cls) && rules.races.includes(def.race);
 }
@@ -413,6 +470,7 @@ export interface Fighter {
   hp: number;
   maxHp: number;
   keywords: Keyword[];
+  hero?: HeroAbility; // habilidade de herói (1 por herói)
   escudo: boolean;
   revived: boolean; // já usou o Reviver
   died: boolean; // a morte já foi resolvida (Último suspiro disparou)
@@ -446,6 +504,7 @@ export function makeFighter(inst: UnitInst): Fighter {
     hp: s.hp + bonusHp,
     maxHp: s.hp + bonusHp,
     keywords,
+    hero: def.hero?.ability,
     escudo: keywords.includes("escudo"),
     revived: false,
     died: false,
@@ -529,8 +588,6 @@ export function simulate(
   B.forEach((f, i) => { f.uid = A.length + i + 1; });
   applySynergies(A, teamA);
   applySynergies(B, teamB);
-  const startA = cloneAll(A);
-  const startB = cloneAll(B);
   const steps: BattleStep[] = [];
   const alive = (arr: Fighter[]) => arr.filter((f) => f.hp > 0);
 
@@ -582,6 +639,91 @@ export function simulate(
       }
     }
   };
+
+  // Habilidades de heróis no início do combate (1 por herói).
+  // Ativas pagam o custo em ❤ do próprio herói; passivas só concedem o efeito.
+  const heroOpenings = (side: "a" | "b"): void => {
+    const own = side === "a" ? A : B;
+    const foe = side === "a" ? B : A;
+    for (const f of own) {
+      if (f.hp <= 0 || !f.hero) continue;
+      if (f.hero === "vento") {
+        const cost = 1;
+        if (f.hp <= cost) continue;
+        f.hp -= cost;
+        f.atk += 1;
+        const targets = alive(foe);
+        const extra: string[] = [];
+        if (targets.length === 0) {
+          steps.push({
+            text: `${f.name} paga ${cost}❤ (Rajada de Vento) e ganha +1⚔`,
+            a: cloneAll(A),
+            b: cloneAll(B),
+            hit: { side, attacker: f.uid, target: f.uid, damage: 0, healed: 0, blocked: false, killed: false },
+          });
+          continue;
+        }
+        const t = targets[Math.floor(rand() * targets.length)];
+        let blocked = false;
+        let damage = 2;
+        if (t.escudo) {
+          t.escudo = false;
+          blocked = true;
+          damage = 0;
+        } else {
+          t.hp -= 2;
+        }
+        const killed = t.hp <= 0;
+        if (killed) processDeaths(extra);
+        const parts = [`${f.name} paga ${cost}❤ (Rajada de Vento) e ganha +1⚔`];
+        if (blocked) parts.push(`ataca ${t.name}, mas o Escudo bloqueia`);
+        else {
+          parts.push(`causa 2⚔ a ${t.name}`);
+          if (killed) parts.push(`${t.name} caiu`);
+          else parts.push(`agora ${t.hp}❤`);
+        }
+        parts.push(...extra);
+        steps.push({
+          text: parts.join(" · "),
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: t.uid, damage, healed: 0, blocked, killed },
+        });
+      } else if (f.hero === "forja") {
+        const cost = 1;
+        if (f.hp <= cost) continue;
+        const canShield = alive(own).filter((x) => !x.escudo);
+        if (canShield.length === 0) continue;
+        f.hp -= cost;
+        shuffle(canShield, rand);
+        const targets = canShield.slice(0, 2);
+        for (const t of targets) t.escudo = true;
+        const names = targets.map((t) => t.name).join(" e ");
+        steps.push({
+          text: `${f.name} paga ${cost}❤ (Forja): concede Escudo a ${names}`,
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: targets[0].uid, damage: 0, healed: 0, blocked: false, killed: false },
+        });
+      } else if (f.hero === "sombra") {
+        const canRevive = alive(own).filter((x) => !x.keywords.includes("reviver"));
+        if (canRevive.length === 0) continue;
+        const t = canRevive[Math.floor(rand() * canRevive.length)];
+        t.keywords.push("reviver");
+        steps.push({
+          text: `${f.name} (Sombra) concede Reviver a ${t.name}`,
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: t.uid, damage: 0, healed: 0, blocked: false, killed: false },
+        });
+      }
+    }
+  };
+  heroOpenings("a");
+  heroOpenings("b");
+  processDeaths([]);
+  const startA = cloneAll(A);
+  const startB = cloneAll(B);
 
   while (alive(A).length > 0 && alive(B).length > 0 && attacks < MAX_ATTACKS && !stalemate) {
     const own = turn === "a" ? A : B;

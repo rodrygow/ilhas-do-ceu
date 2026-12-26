@@ -476,6 +476,8 @@ export interface SavedMatchState {
   field: UnitInst[];
   nextUid: number;
   deck: string[] | null;
+  refreshes?: number; // atualizações feitas nesta rodada
+  levelDraft?: ItemId[] | null; // itens pendentes ao subir o nível da loja
 }
 
 export interface SavedEntrantState {
@@ -536,6 +538,8 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       field: copyUnits(t.match.human.field),
       nextUid: t.match.nextUid,
       deck: t.match.deck ? [...t.match.deck] : null,
+      refreshes: t.match.refreshesThisRound,
+      levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
     },
     entrants: t.entrants.map((e) => ({
       id: e.id,
@@ -701,6 +705,17 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.match.human.field = field;
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
+  t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
+  t.match.levelDraft = null;
+  if (Array.isArray(m.levelDraft)) {
+    const draft: ItemId[] = [];
+    for (const x of m.levelDraft.slice(0, 3)) {
+      if (typeof x === "string" && ITEM_BY_ID[x as ItemId] && !draft.includes(x as ItemId)) {
+        draft.push(x as ItemId);
+      }
+    }
+    if (draft.length > 0) t.match.levelDraft = draft;
+  }
   // uids novos sempre acima dos já usados (evita unidade repetida no mesmo time)
   let maxUid = 0;
   for (const u of [...t.match.hand, ...t.match.human.field]) maxUid = Math.max(maxUid, u.uid);

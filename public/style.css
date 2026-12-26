@@ -1622,3 +1622,30 @@ header {
 .end-card .diary::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* v1.3.0: habilidade de herói, setas do campo e escolha de item */
+.hero-ability {
+  font-size: 10px;
+  line-height: 1.2;
+  color: #ffe9a8;
+  margin-top: 4px;
+  text-align: center;
+}
+.move-btns {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  margin: 4px 0;
+}
+.draft-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 14px 0;
+}
+button.item-card {
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}

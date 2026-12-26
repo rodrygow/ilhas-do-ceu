@@ -56,11 +56,12 @@ const LAST_SLOT: { rarity: Rarity; chance: number }[] = [
   { rarity: "lendaria", chance: 0.1 },
 ];
 
+// Heróis ficam fora dos boosters: eles entram pela loja da partida.
 const CARDS_BY_RARITY: Record<Rarity, string[]> = {
-  comum: UNITS.filter((u) => u.rarity === "comum").map((u) => u.id),
-  rara: UNITS.filter((u) => u.rarity === "rara").map((u) => u.id),
-  epica: UNITS.filter((u) => u.rarity === "epica").map((u) => u.id),
-  lendaria: UNITS.filter((u) => u.rarity === "lendaria").map((u) => u.id),
+  comum: UNITS.filter((u) => !u.hero && u.rarity === "comum").map((u) => u.id),
+  rara: UNITS.filter((u) => !u.hero && u.rarity === "rara").map((u) => u.id),
+  epica: UNITS.filter((u) => !u.hero && u.rarity === "epica").map((u) => u.id),
+  lendaria: UNITS.filter((u) => !u.hero && u.rarity === "lendaria").map((u) => u.id),
 };
 
 // Abre um booster: devolve os ids das 6 cartas sorteadas.

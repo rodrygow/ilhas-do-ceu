@@ -1,6 +1,6 @@
 {
   "name": "auto-battler-prototipo",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "scripts": {
     "build": "bun build src/main.ts --outfile public/app.js --target browser",

@@ -673,8 +673,13 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     }
     if (pool.length === 0) return json({ team: null });
     const g = pool[crypto.getRandomValues(new Uint32Array(1))[0] % pool.length];
+    // Rodadas 1 a 3: o time do jogador entra só com 1★ e sem itens,
+    // para ficar no mesmo nível da loja de quem está começando.
+    const team = round <= 3
+      ? g.team.map((u) => ({ uid: u.uid, unitId: u.unitId, stars: 1 as const, items: [] }))
+      : g.team;
     return json({
-      team: { nickname: g.nickname, avatar: g.avatar, level: g.level, round, team: g.team },
+      team: { nickname: g.nickname, avatar: g.avatar, level: g.level, round, team },
     });
   }
 

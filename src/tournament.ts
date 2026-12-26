@@ -701,6 +701,12 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.match.human.field = field;
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
+  // uids novos sempre acima dos já usados (evita unidade repetida no mesmo time)
+  let maxUid = 0;
+  for (const u of [...t.match.hand, ...t.match.human.field]) maxUid = Math.max(maxUid, u.uid);
+  for (const e of t.entrants) for (const u of e.team) maxUid = Math.max(maxUid, u.uid);
+  t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
+  t.nextUid = Math.max(t.nextUid, maxUid + 1);
   // sorteios seguintes continuam diferentes do início da partida
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
   t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);

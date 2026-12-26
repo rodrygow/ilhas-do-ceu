@@ -157,16 +157,17 @@ assert(
 assert(SHOP_WEIGHTS[3][1] > SHOP_WEIGHTS[2][1] && SHOP_WEIGHTS[4][1] > SHOP_WEIGHTS[3][1], "chance do Nv 2 sobe com o nivel da loja");
 assert(SHOP_WEIGHTS[4][2] > SHOP_WEIGHTS[3][2] && SHOP_WEIGHTS[5][2] > SHOP_WEIGHTS[4][2], "chance do Nv 3 sobe com o nivel da loja");
 
-// botão Atualizar custa 1
+// botão Atualizar custa 3 na rodada 1 e 1 depois
 const gShop = new Match(9);
 gShop.startRound();
-assert(REFRESH_COST === 1 && gShop.gold === 3, "atualizar custa 1 e comeca com 3");
-gShop.gold = 2;
+assert(REFRESH_COST === 1 && gShop.gold === 4 && gShop.refreshCost() === 3, "atualizar custa 3 na rodada 1 e comeca com 4");
 assert(
   gShop.refresh() && gShop.gold === 1 && gShop.shop.every((id) => id !== null && UNIT_BY_ID[id].cost === 1),
-  "atualizar troca a loja e gasta 1",
+  "atualizar troca a loja e gasta 3 na rodada 1",
 );
-assert(gShop.refresh() && gShop.gold === 0, "atualizar de novo gasta o ultimo ouro");
+assert(!gShop.refresh() && gShop.gold === 1, "com 1 de ouro nao atualiza na rodada 1");
+gShop.round = 2;
+assert(gShop.refresh() && gShop.gold === 0, "na rodada 2 atualizar gasta 1");
 assert(!gShop.refresh() && gShop.gold === 0, "sem ouro nao atualiza");
 
 // artes do usuário usadas pelas cartas
@@ -186,7 +187,7 @@ assert(
 // 3) mão, campo, ordem, venda, itens
 const m = new Match(42);
 m.startRound();
-assert(m.round === 1 && m.gold === 3, "comeca com 3 de ouro");
+assert(m.round === 1 && m.gold === 4, "comeca com 4 de ouro");
 
 m.gold = 20;
 m.shop = ["faisca", "faisca", "faisca", "lobo", "lobo"];
@@ -238,7 +239,7 @@ assert(ITEM_BY_ID["mascara"].onlyClass === "ladina", "mascara e item de ladina")
 // mão cheia bloqueia compra; vender libera
 const m2 = new Match(7);
 m2.startRound();
-assert(m2.gold === 3, "outra partida tambem comeca com 3");
+assert(m2.gold === 4, "outra partida tambem comeca com 4");
 m2.gold = 100;
 const ids7 = ["broto", "pedrinha", "asa", "musgo", "faisca", "lobo", "tartaruga"];
 for (let k = 0; k < HAND_SIZE; k++) {

@@ -47,9 +47,16 @@ export const SHOP_SIZE = 5;
 export const SELL_GOLD = 1;
 export const REFRESH_COST = 1;
 
-// Ouro por rodada: rodada 1 = 3 🪙, sobe 1 por rodada até 12.
+// Ouro por rodada: rodada 1 = 4 🪙, depois sobe 1 por rodada até 12.
 export function goldForRound(round: number): number {
+  if (round <= 1) return 4;
   return Math.min(12, 2 + round);
+}
+
+// Custo do botão Atualizar: na rodada 1 custa 3 🪙, para o jogador
+// montar o time com o ouro e não torrar tudo em atualizações.
+export function refreshCostFor(round: number): number {
+  return round <= 1 ? 3 : REFRESH_COST;
 }
 
 // Nível da loja conforme a rodada (1 a 5).
@@ -121,9 +128,13 @@ export class Match {
     }
   }
 
-  // Rodada 1 = 3 🪙, sobe 1 por rodada até 12.
+  // Rodada 1 = 4 🪙, depois sobe 1 por rodada até 12.
   goldForRound(round: number): number {
     return goldForRound(round);
+  }
+
+  refreshCost(): number {
+    return refreshCostFor(this.round);
   }
 
   // Nível da loja nesta rodada (1 a 5).
@@ -182,10 +193,11 @@ export class Match {
     }
   }
 
-  // Botão Atualizar: troca as cartas da loja por outras. Custa REFRESH_COST (1 🪙).
+  // Botão Atualizar: troca as cartas da loja por outras. Custa refreshCost().
   refresh(): boolean {
-    if (this.gold < REFRESH_COST) return false;
-    this.gold -= REFRESH_COST;
+    const cost = this.refreshCost();
+    if (this.gold < cost) return false;
+    this.gold -= cost;
     this.shop = this.rollShop();
     return true;
   }
@@ -461,6 +473,9 @@ export function botTeamFor(
   const deckSet = deck && deck.length > 0 ? new Set(deck) : null;
   const fromDeck = deckSet ? allowed.filter((u) => deckSet.has(u.id)) : allowed;
   const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= maxCost);
+  // Rodadas 1 a 3: robô não evolui estrela e o time fica no tamanho do ouro.
+  // Assim a força dele acompanha o nível da loja e a do jogador no começo.
+  const early = round <= 3;
   let team: UnitInst[] = [...base].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, 4);
   let guard = 0;
   let buys = 0;
@@ -471,19 +486,20 @@ export function botTeamFor(
     const favPool = fav ? affordable.filter((u) => u.cls === fav) : [];
     const roll = rand();
     let pool = affordable;
-    if (dupPool.length > 0 && roll < 0.35) pool = dupPool;
+    if (!early && dupPool.length > 0 && roll < 0.35) pool = dupPool;
     else if (favPool.length > 0 && roll < 0.75) pool = favPool;
     const topCost = Math.max(...pool.map((u) => u.cost));
     const preferStrong = rand() < 0.65;
     const tier = preferStrong ? pool.filter((u) => u.cost === topCost) : pool;
     const pick = tier[Math.floor(rand() * tier.length)];
     team.push({ uid: nextUid(), unitId: pick.id, stars: 1 });
-    team = mergeTeam(team);
+    if (!early) team = mergeTeam(team);
     budget -= pick.cost;
     buys++;
   }
-  team = mergeTeam(team);
-  while (team.length > FIELD_SIZE) {
+  if (!early) team = mergeTeam(team);
+  const maxUnits = early ? Math.min(FIELD_SIZE, 3 + round) : FIELD_SIZE;
+  while (team.length > maxUnits) {
     let wi = 0;
     for (let k = 1; k < team.length; k++) {
       if (unitPower(team[k]) < unitPower(team[wi])) wi = k;

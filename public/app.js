@@ -342,6 +342,12 @@ function simulate(teamA, teamB, seed, round) {
   const rand = rng(seed);
   const A = teamA.map(makeFighter);
   const B = teamB.map(makeFighter);
+  A.forEach((f, i) => {
+    f.uid = i + 1;
+  });
+  B.forEach((f, i) => {
+    f.uid = A.length + i + 1;
+  });
   applySynergies(A, teamA);
   applySynergies(B, teamB);
   const startA = cloneAll(A);
@@ -417,8 +423,9 @@ function simulate(teamA, teamB, seed, round) {
         text = `${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`;
         hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed: 0, blocked: true, killed: false };
       } else {
+        const beforeHp = Math.max(0, target.hp);
         target.hp -= attacker.atk;
-        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${Math.max(0, target.hp)}❤)`];
+        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${beforeHp}❤)`];
         let healed = 0;
         if (attacker.keywords.includes("vampiro")) {
           const before = attacker.hp;
@@ -434,6 +441,8 @@ function simulate(teamA, teamB, seed, round) {
         parts.push(...extra);
         if (dead)
           parts.push(`${target.name} caiu`);
+        else
+          parts.push(`agora ${target.hp}❤`);
         text = parts.join(" · ");
         hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: attacker.atk, healed, blocked: false, killed: dead };
       }
@@ -488,7 +497,12 @@ var SHOP_SIZE = 5;
 var SELL_GOLD = 1;
 var REFRESH_COST = 1;
 function goldForRound(round) {
+  if (round <= 1)
+    return 4;
   return Math.min(12, 2 + round);
+}
+function refreshCostFor(round) {
+  return round <= 1 ? 3 : REFRESH_COST;
 }
 function shopLevel(round) {
   if (round <= 1)
@@ -556,6 +570,9 @@ class Match {
   goldForRound(round) {
     return goldForRound(round);
   }
+  refreshCost() {
+    return refreshCostFor(this.round);
+  }
   shopLevel() {
     return shopLevel(this.round);
   }
@@ -605,9 +622,10 @@ class Match {
     }
   }
   refresh() {
-    if (this.gold < REFRESH_COST)
+    const cost = this.refreshCost();
+    if (this.gold < cost)
       return false;
-    this.gold -= REFRESH_COST;
+    this.gold -= cost;
     this.shop = this.rollShop();
     return true;
   }
@@ -849,6 +867,7 @@ function botTeamFor(round, fav, base, rand, nextUid, rules, deck) {
   const deckSet = deck && deck.length > 0 ? new Set(deck) : null;
   const fromDeck = deckSet ? allowed.filter((u) => deckSet.has(u.id)) : allowed;
   const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= maxCost);
+  const early = round <= 3;
   let team = [...base].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, 4);
   let guard = 0;
   let buys = 0;
@@ -860,7 +879,7 @@ function botTeamFor(round, fav, base, rand, nextUid, rules, deck) {
     const favPool = fav ? affordable.filter((u) => u.cls === fav) : [];
     const roll = rand();
     let pool = affordable;
-    if (dupPool.length > 0 && roll < 0.35)
+    if (!early && dupPool.length > 0 && roll < 0.35)
       pool = dupPool;
     else if (favPool.length > 0 && roll < 0.75)
       pool = favPool;
@@ -869,12 +888,15 @@ function botTeamFor(round, fav, base, rand, nextUid, rules, deck) {
     const tier = preferStrong ? pool.filter((u) => u.cost === topCost) : pool;
     const pick = tier[Math.floor(rand() * tier.length)];
     team.push({ uid: nextUid(), unitId: pick.id, stars: 1 });
-    team = mergeTeam(team);
+    if (!early)
+      team = mergeTeam(team);
     budget -= pick.cost;
     buys++;
   }
-  team = mergeTeam(team);
-  while (team.length > FIELD_SIZE) {
+  if (!early)
+    team = mergeTeam(team);
+  const maxUnits = early ? Math.min(FIELD_SIZE, 3 + round) : FIELD_SIZE;
+  while (team.length > maxUnits) {
     let wi = 0;
     for (let k = 1;k < team.length; k++) {
       if (unitPower(team[k]) < unitPower(team[wi]))
@@ -1547,13 +1569,21 @@ function restoreTournamentState(raw) {
   t.match.human.field = field;
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
+  let maxUid = 0;
+  for (const u of [...t.match.hand, ...t.match.human.field])
+    maxUid = Math.max(maxUid, u.uid);
+  for (const e of t.entrants)
+    for (const u of e.team)
+      maxUid = Math.max(maxUid, u.uid);
+  t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
+  t.nextUid = Math.max(t.nextUid, maxUid + 1);
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
   t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);
   return t;
 }
 
 // src/version.ts
-var APP_VERSION = "1.2.0";
+var APP_VERSION = "1.2.1";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -2300,9 +2330,9 @@ function helperHtml() {
     <section class="panel">
       <h2>Como jogar</h2>
       <ol>
-        <li>Comece com \uD83E\uDE993. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>Você começa a rodada 1 com \uD83E\uDE994. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
         <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto.</li>
-        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${REFRESH_COST}.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${refreshCostFor(1)} na rodada 1 e \uD83E\uDE99${refreshCostFor(2)} depois.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços) e ordene como quiser. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade ★ e dão um item: \uD83C\uDFAD <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
@@ -2332,10 +2362,11 @@ function recruitHtml() {
       <section class="panel">
         ${opponentBarHtml()}
         <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
-        <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
-        <div class="actions">
-          <button class="btn" data-act="refresh" ${match.gold >= REFRESH_COST ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${REFRESH_COST}.">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${REFRESH_COST}</button>
+        <div class="shop-x">
+          <span class="pill pill-gold shop-gold">\uD83E\uDE99 <b>${match.gold}</b> ouro</span>
+          <button class="btn" data-act="refresh" ${match.gold >= match.refreshCost() ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${match.refreshCost()}.">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}</button>
         </div>
+        <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
         <h2>Seu campo <small>6 espaços · atacam da esquerda para a direita (1 → 6)</small></h2>

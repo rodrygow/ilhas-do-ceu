@@ -27,7 +27,7 @@ import {
   type UnitDef,
   type UnitInst,
 } from "./core";
-import { FIELD_SIZE, HAND_SIZE, Match, REFRESH_COST, SELL_GOLD, shopLevel } from "./game";
+import { FIELD_SIZE, HAND_SIZE, Match, SELL_GOLD, refreshCostFor, shopLevel } from "./game";
 import {
   AVATARS,
   BOOSTER_COST,
@@ -906,9 +906,9 @@ function helperHtml(): string {
     <section class="panel">
       <h2>Como jogar</h2>
       <ol>
-        <li>Comece com 🪙3. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>Você começa a rodada 1 com 🪙4. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
         <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto.</li>
-        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${REFRESH_COST}.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${refreshCostFor(1)} na rodada 1 e 🪙${refreshCostFor(2)} depois.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços) e ordene como quiser. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade ★ e dão um item: 🎭 <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
@@ -939,10 +939,11 @@ function recruitHtml(): string {
       <section class="panel">
         ${opponentBarHtml()}
         <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
-        <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
-        <div class="actions">
-          <button class="btn" data-act="refresh" ${match.gold >= REFRESH_COST ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa 🪙${REFRESH_COST}.">🔄 Atualizar loja 🪙${REFRESH_COST}</button>
+        <div class="shop-x">
+          <span class="pill pill-gold shop-gold">🪙 <b>${match.gold}</b> ouro</span>
+          <button class="btn" data-act="refresh" ${match.gold >= match.refreshCost() ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa 🪙${match.refreshCost()}.">🔄 Atualizar loja 🪙${match.refreshCost()}</button>
         </div>
+        <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
         <h2>Seu campo <small>6 espaços · atacam da esquerda para a direita (1 → 6)</small></h2>

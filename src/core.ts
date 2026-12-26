@@ -524,6 +524,9 @@ export function simulate(
   const rand = rng(seed);
   const A = teamA.map(makeFighter);
   const B = teamB.map(makeFighter);
+  // uids únicos nos dois lados: o log e a animação nunca confundem atacante com alvo
+  A.forEach((f, i) => { f.uid = i + 1; });
+  B.forEach((f, i) => { f.uid = A.length + i + 1; });
   applySynergies(A, teamA);
   applySynergies(B, teamB);
   const startA = cloneAll(A);
@@ -610,8 +613,9 @@ export function simulate(
         text = `${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`;
         hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed: 0, blocked: true, killed: false };
       } else {
+        const beforeHp = Math.max(0, target.hp);
         target.hp -= attacker.atk;
-        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${Math.max(0, target.hp)}❤)`];
+        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${beforeHp}❤)`];
         let healed = 0;
         if (attacker.keywords.includes("vampiro")) {
           const before = attacker.hp;
@@ -624,6 +628,7 @@ export function simulate(
         const dead = target.hp <= 0;
         parts.push(...extra);
         if (dead) parts.push(`${target.name} caiu`);
+        else parts.push(`agora ${target.hp}❤`);
         text = parts.join(" · ");
         hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: attacker.atk, healed, blocked: false, killed: dead };
       }

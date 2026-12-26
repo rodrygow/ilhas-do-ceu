@@ -1,3 +1,3 @@
 // Versão do projeto: aparece no jogo e no painel admin.
 // Atualize este valor a cada publicação. Mantenha igual ao "version" do package.json.
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";

@@ -41,6 +41,8 @@ import {
   BOOSTER_ODDS_TEXT,
   BOOSTER_SIZE,
   DECK_SIZE,
+  FRAGMENT_CARD_COST,
+  FRAGMENT_COST_TEXT,
   FRAGMENTS_PER_RARITY,
   FRAGMENTS_TEXT,
   MAX_DECK_COPIES,
@@ -238,7 +240,7 @@ function rulesHtml(): string {
       <li>O último com vidas é o <b>campeão</b>. Você ganha XP e <b>moedas</b> e sobe o nível da conta.</li>
       <li>Antes da partida, o jogo sorteia <b>3 classes</b>, <b>3 raças</b> e <b>1 carta neutra</b>. A loja da partida vende só cartas do seu <b>deck</b> que obedecem a essas regras.</li>
       <li>Use as <b>moedas</b> na loja para abrir <b>boosters de ${BOOSTER_SIZE} cartas</b> e monte seu <b>deck</b> com ${DECK_SIZE} cartas.</li>
-      <li>Cartas repetidas (além das ${MAX_DECK_COPIES} cópias do deck) viram <b>fragmentos</b>: ${FRAGMENTS_TEXT}. Na versão futura, os fragmentos vão trocar por itens.</li>
+      <li>Cartas repetidas (além das ${MAX_DECK_COPIES} cópias do deck) viram <b>fragmentos</b>: ${FRAGMENTS_TEXT}. Na loja da coleção você troca fragmentos por cartas: ${FRAGMENT_COST_TEXT}.</li>
       <li><b>Partidas assíncronas</b>: ao lutar, seu time fica salvo. Outros jogadores podem enfrentar esse time depois, e você pode enfrentar o time salvo deles. Se não houver time salvo para a rodada, você luta contra um robô.</li>
     </ol>`;
 }
@@ -342,7 +344,7 @@ function homeHtml(): string {
     </section>
     <section class="panel">
       <h2>Fragmentos <small>cópias repetidas viram fragmentos</small></h2>
-      <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta para o deck. A cópia repetida vira fragmentos da raridade dela. Na versão futura, os fragmentos vão trocar por itens.</p>
+      <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta para o deck. A cópia repetida vira fragmentos da raridade dela. Na loja da coleção você troca fragmentos por cartas.</p>
       <div class="frag-row">${fragmentsHtml(a)}</div>
     </section>
     <section class="panel">
@@ -1219,6 +1221,44 @@ function boosterRevealHtml(a: Account): string {
   </div>`;
 }
 
+// Loja de fragmentos: troca fragmentos da raridade por 1 cópia de uma carta.
+function fragmentShopHtml(a: Account): string {
+  const order = (u: UnitDef) => RARITY_ORDER.indexOf(u.rarity);
+  const cards = [...UNITS].sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
+  const costLine = RARITY_ORDER.map(
+    (r) => `<div class="frag-chip rar-${r}"><span class="rar rar-${r}">${RARITY_NAME[r]}</span><b>💎 ${FRAGMENT_CARD_COST[r]}</b><small>por carta</small></div>`,
+  ).join("");
+  const rows = cards
+    .map((def) => {
+      const have = a.collection[def.id] ?? 0;
+      const frags = a.fragments?.[def.rarity] ?? 0;
+      const cost = FRAGMENT_CARD_COST[def.rarity];
+      const full = have >= MAX_DECK_COPIES;
+      const can = !full && frags >= cost && !busy;
+      const why = full
+        ? `Máximo de ${MAX_DECK_COPIES} cópias`
+        : frags < cost
+          ? `Faltam 💎 ${cost - frags}`
+          : `Trocar · 💎 ${cost}`;
+      return `<div class="card coll-card rar-${def.rarity} ${have > 0 ? "owned" : "missing"}">
+        ${artHtml(def.id, def.icon, def.art)}
+        <div class="cname">${def.name}</div>
+        <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
+        <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+        <div class="own-count">tem ${have} de ${MAX_DECK_COPIES}</div>
+        <button class="btn tiny" data-act="frag-buy" data-v="${def.id}" ${can ? "" : "disabled"} title="${esc(why)}">${esc(why)}</button>
+      </div>`;
+    })
+    .join("");
+  return `<section class="panel">
+    <h2>Trocar fragmentos por cartas <small>débito na hora · até ${MAX_DECK_COPIES} cópias</small></h2>
+    <p class="muted">Use fragmentos da mesma raridade da carta. Custa: ${FRAGMENT_COST_TEXT}.</p>
+    <div class="frag-row">${costLine}</div>
+    ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
+    <div class="coll-grid">${rows}</div>
+  </section>`;
+}
+
 function collectionHtml(): string {
   const a = account!;
   if (boosterReveal) return boosterRevealHtml(a);
@@ -1244,7 +1284,7 @@ function collectionHtml(): string {
         <div class="booster-visual">🎁<span>${BOOSTER_SIZE} cartas</span></div>
         <div class="booster-info">
           <p>${BOOSTER_ODDS_TEXT}.</p>
-          <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta. Cópias repetidas viram <b>fragmentos</b> (${FRAGMENTS_TEXT}) para trocar por itens em uma versão futura.</p>
+          <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta. Cópias repetidas viram <b>fragmentos</b> (${FRAGMENTS_TEXT}) para trocar por cartas mais abaixo.</p>
           <div class="frag-row">${fragmentsHtml(a)}</div>
           <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>🎁 Abrir booster · 🪙${BOOSTER_COST}</button>
           ${a.coins < BOOSTER_COST ? `<p class="muted">Faltam 🪙${BOOSTER_COST - a.coins} moedas. Jogue um torneio para ganhar mais.</p>` : ""}
@@ -1255,7 +1295,8 @@ function collectionHtml(): string {
     <section class="panel">
       <h2>Sua coleção <small>${total} de ${UNITS.length} cartas</small></h2>
       <div class="coll-grid">${UNITS.map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
-    </section>`;
+    </section>
+    ${fragmentShopHtml(a)}`;
   } else {
     const draft = deckDraft ?? [...a.deck];
     const err = validateDeck(draft, a.collection);
@@ -1382,6 +1423,29 @@ async function saveDeck(): Promise<void> {
   account = res.data as unknown as Account;
   deckDraft = [...account.deck];
   collMsg = "ok:Deck salvo.";
+  render();
+}
+
+async function exchangeFragments(cardId: string): Promise<void> {
+  if (!account || busy) return;
+  const def = UNIT_BY_ID[cardId];
+  if (!def) return;
+  busy = true;
+  collMsg = "";
+  render();
+  const res = await api("/api/fragments/exchange", {
+    username: account.username,
+    pin: sessionPin,
+    cardId,
+  });
+  busy = false;
+  if (!res.ok) {
+    collMsg = "err:" + String(res.data.error ?? "Não deu para trocar os fragmentos.");
+    render();
+    return;
+  }
+  account = res.data.account as unknown as Account;
+  collMsg = `ok:Você trocou ${FRAGMENT_CARD_COST[def.rarity]} 💎 ${RARITY_NAME[def.rarity]} por ${def.name}.`;
   render();
 }
 
@@ -1593,6 +1657,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "open-booster":
       void buyBooster();
+      break;
+    case "frag-buy":
+      void exchangeFragments(el.dataset.v ?? "");
       break;
     case "close-booster":
       boosterReveal = null;

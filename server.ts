@@ -24,6 +24,7 @@ import {
 } from "./src/account";
 import { MAX_GHOST_ROUND, TEAM_TTL_DAYS, TEAM_TTL_MS, sanitizeTeam } from "./src/ghosts";
 import { FRAGMENTS_PER_RARITY,
+  FRAGMENT_CARD_COST,
   MAX_DECK_COPIES,
   emptyFragments,
   normalizeCollection,
@@ -34,7 +35,7 @@ import { FRAGMENTS_PER_RARITY,
   starterDeck,
   validateDeck,
 } from "./src/collection";
-import { RARITY_ORDER, UNITS, UNIT_BY_ID } from "./src/core";
+import { RARITY_NAME, RARITY_ORDER, UNITS, UNIT_BY_ID } from "./src/core";
 import {
   dbEnabled,
   dbLoadAccounts,
@@ -564,6 +565,26 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     acc!.lastSeenAt = Date.now();
     await persistAccount(all, key);
     return json({ account: publicAccount(acc!), cards, isNew, fragmentsGained });
+  }
+
+  // Fragmentos: troca fragmentos da raridade da carta por 1 cópia dela.
+  // O saldo é descontado uma vez só; nunca fica negativo.
+  if (path === "/api/fragments/exchange" && req.method === "POST") {
+    const def = UNIT_BY_ID[str(body.cardId)];
+    if (!def) return json({ error: "Carta desconhecida." }, 400);
+    const cost = FRAGMENT_CARD_COST[def.rarity];
+    const have = acc!.fragments?.[def.rarity] ?? 0;
+    if ((acc!.collection[def.id] ?? 0) >= MAX_DECK_COPIES) {
+      return json({ error: `Você já tem ${MAX_DECK_COPIES} cópias de ${def.name}.` }, 400);
+    }
+    if (have < cost) {
+      return json({ error: `Faltam fragmentos: ${def.name} custa ${cost} 💎 ${RARITY_NAME[def.rarity]}.` }, 400);
+    }
+    acc!.fragments[def.rarity] = have - cost;
+    acc!.collection[def.id] = (acc!.collection[def.id] ?? 0) + 1;
+    acc!.lastSeenAt = Date.now();
+    await persistAccount(all, key);
+    return json({ account: publicAccount(acc!), card: def.id, cost });
   }
 
   // Deck: salva as 10 cartas escolhidas para as partidas.

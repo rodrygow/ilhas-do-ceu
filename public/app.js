@@ -953,6 +953,13 @@ var FRAGMENTS_PER_RARITY = {
   lendaria: 40
 };
 var FRAGMENTS_TEXT = "Comum 5 · Rara 10 · Épica 20 · Lendária 40";
+var FRAGMENT_CARD_COST = {
+  comum: 10,
+  rara: 20,
+  epica: 40,
+  lendaria: 80
+};
+var FRAGMENT_COST_TEXT = "Comum 10 · Rara 20 · Épica 40 · Lendária 80";
 var BOOSTER_ODDS_TEXT = "3 comuns, 2 raras e 1 especial (60% rara · 30% épica · 10% lendária)";
 var CARDS_BY_RARITY = {
   comum: UNITS.filter((u) => u.rarity === "comum").map((u) => u.id),
@@ -1546,7 +1553,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.1.0";
+var APP_VERSION = "1.2.0";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -1684,7 +1691,7 @@ function rulesHtml() {
       <li>O último com vidas é o <b>campeão</b>. Você ganha XP e <b>moedas</b> e sobe o nível da conta.</li>
       <li>Antes da partida, o jogo sorteia <b>3 classes</b>, <b>3 raças</b> e <b>1 carta neutra</b>. A loja da partida vende só cartas do seu <b>deck</b> que obedecem a essas regras.</li>
       <li>Use as <b>moedas</b> na loja para abrir <b>boosters de ${BOOSTER_SIZE} cartas</b> e monte seu <b>deck</b> com ${DECK_SIZE} cartas.</li>
-      <li>Cartas repetidas (além das ${MAX_DECK_COPIES} cópias do deck) viram <b>fragmentos</b>: ${FRAGMENTS_TEXT}. Na versão futura, os fragmentos vão trocar por itens.</li>
+      <li>Cartas repetidas (além das ${MAX_DECK_COPIES} cópias do deck) viram <b>fragmentos</b>: ${FRAGMENTS_TEXT}. Na loja da coleção você troca fragmentos por cartas: ${FRAGMENT_COST_TEXT}.</li>
       <li><b>Partidas assíncronas</b>: ao lutar, seu time fica salvo. Outros jogadores podem enfrentar esse time depois, e você pode enfrentar o time salvo deles. Se não houver time salvo para a rodada, você luta contra um robô.</li>
     </ol>`;
 }
@@ -1779,7 +1786,7 @@ function homeHtml() {
     </section>
     <section class="panel">
       <h2>Fragmentos <small>cópias repetidas viram fragmentos</small></h2>
-      <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta para o deck. A cópia repetida vira fragmentos da raridade dela. Na versão futura, os fragmentos vão trocar por itens.</p>
+      <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta para o deck. A cópia repetida vira fragmentos da raridade dela. Na loja da coleção você troca fragmentos por cartas.</p>
       <div class="frag-row">${fragmentsHtml(a)}</div>
     </section>
     <section class="panel">
@@ -2579,6 +2586,34 @@ function boosterRevealHtml(a) {
     </div>
   </div>`;
 }
+function fragmentShopHtml(a) {
+  const order = (u) => RARITY_ORDER.indexOf(u.rarity);
+  const cards = [...UNITS].sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
+  const costLine = RARITY_ORDER.map((r) => `<div class="frag-chip rar-${r}"><span class="rar rar-${r}">${RARITY_NAME[r]}</span><b>\uD83D\uDC8E ${FRAGMENT_CARD_COST[r]}</b><small>por carta</small></div>`).join("");
+  const rows = cards.map((def) => {
+    const have = a.collection[def.id] ?? 0;
+    const frags = a.fragments?.[def.rarity] ?? 0;
+    const cost = FRAGMENT_CARD_COST[def.rarity];
+    const full = have >= MAX_DECK_COPIES;
+    const can = !full && frags >= cost && !busy;
+    const why = full ? `Máximo de ${MAX_DECK_COPIES} cópias` : frags < cost ? `Faltam \uD83D\uDC8E ${cost - frags}` : `Trocar · \uD83D\uDC8E ${cost}`;
+    return `<div class="card coll-card rar-${def.rarity} ${have > 0 ? "owned" : "missing"}">
+        ${artHtml(def.id, def.icon, def.art)}
+        <div class="cname">${def.name}</div>
+        <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
+        <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+        <div class="own-count">tem ${have} de ${MAX_DECK_COPIES}</div>
+        <button class="btn tiny" data-act="frag-buy" data-v="${def.id}" ${can ? "" : "disabled"} title="${esc(why)}">${esc(why)}</button>
+      </div>`;
+  }).join("");
+  return `<section class="panel">
+    <h2>Trocar fragmentos por cartas <small>débito na hora · até ${MAX_DECK_COPIES} cópias</small></h2>
+    <p class="muted">Use fragmentos da mesma raridade da carta. Custa: ${FRAGMENT_COST_TEXT}.</p>
+    <div class="frag-row">${costLine}</div>
+    ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
+    <div class="coll-grid">${rows}</div>
+  </section>`;
+}
 function collectionHtml() {
   const a = account;
   if (boosterReveal)
@@ -2605,7 +2640,7 @@ function collectionHtml() {
         <div class="booster-visual">\uD83C\uDF81<span>${BOOSTER_SIZE} cartas</span></div>
         <div class="booster-info">
           <p>${BOOSTER_ODDS_TEXT}.</p>
-          <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta. Cópias repetidas viram <b>fragmentos</b> (${FRAGMENTS_TEXT}) para trocar por itens em uma versão futura.</p>
+          <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta. Cópias repetidas viram <b>fragmentos</b> (${FRAGMENTS_TEXT}) para trocar por cartas mais abaixo.</p>
           <div class="frag-row">${fragmentsHtml(a)}</div>
           <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>\uD83C\uDF81 Abrir booster · \uD83E\uDE99${BOOSTER_COST}</button>
           ${a.coins < BOOSTER_COST ? `<p class="muted">Faltam \uD83E\uDE99${BOOSTER_COST - a.coins} moedas. Jogue um torneio para ganhar mais.</p>` : ""}
@@ -2616,7 +2651,8 @@ function collectionHtml() {
     <section class="panel">
       <h2>Sua coleção <small>${total} de ${UNITS.length} cartas</small></h2>
       <div class="coll-grid">${UNITS.map((u) => collectionCardHtml(u, a.collection[u.id] ?? 0)).join("")}</div>
-    </section>`;
+    </section>
+    ${fragmentShopHtml(a)}`;
   } else {
     const draft = deckDraft ?? [...a.deck];
     const err = validateDeck(draft, a.collection);
@@ -2738,6 +2774,30 @@ async function saveDeck() {
   account = res.data;
   deckDraft = [...account.deck];
   collMsg = "ok:Deck salvo.";
+  render();
+}
+async function exchangeFragments(cardId) {
+  if (!account || busy)
+    return;
+  const def = UNIT_BY_ID[cardId];
+  if (!def)
+    return;
+  busy = true;
+  collMsg = "";
+  render();
+  const res = await api("/api/fragments/exchange", {
+    username: account.username,
+    pin: sessionPin,
+    cardId
+  });
+  busy = false;
+  if (!res.ok) {
+    collMsg = "err:" + String(res.data.error ?? "Não deu para trocar os fragmentos.");
+    render();
+    return;
+  }
+  account = res.data.account;
+  collMsg = `ok:Você trocou ${FRAGMENT_CARD_COST[def.rarity]} \uD83D\uDC8E ${RARITY_NAME[def.rarity]} por ${def.name}.`;
   render();
 }
 function render() {
@@ -2939,6 +2999,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "open-booster":
       buyBooster();
+      break;
+    case "frag-buy":
+      exchangeFragments(el.dataset.v ?? "");
       break;
     case "close-booster":
       boosterReveal = null;

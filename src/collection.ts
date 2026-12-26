@@ -7,7 +7,7 @@ export const DECK_SIZE = 10;
 export const MAX_DECK_COPIES = 3;
 
 // Cópias além das 3 usadas no deck viram fragmentos. Cada raridade dá um valor.
-// Na versão futura, os fragmentos vão trocar por itens na loja.
+// Os fragmentos trocam por cartas na loja da coleção (mesma raridade).
 export const FRAGMENTS_PER_RARITY: Record<Rarity, number> = {
   comum: 5,
   rara: 10,
@@ -15,6 +15,20 @@ export const FRAGMENTS_PER_RARITY: Record<Rarity, number> = {
   lendaria: 40,
 };
 export const FRAGMENTS_TEXT = "Comum 5 · Rara 10 · Épica 20 · Lendária 40";
+
+// Custo em fragmentos da mesma raridade para trocar por 1 carta.
+export const FRAGMENT_CARD_COST: Record<Rarity, number> = {
+  comum: 10,
+  rara: 20,
+  epica: 40,
+  lendaria: 80,
+};
+export const FRAGMENT_COST_TEXT = "Comum 10 · Rara 20 · Épica 40 · Lendária 80";
+
+export function fragmentCostFor(cardId: string): number | null {
+  const def = UNIT_BY_ID[cardId];
+  return def ? FRAGMENT_CARD_COST[def.rarity] : null;
+}
 
 export function emptyFragments(): Record<Rarity, number> {
   return { comum: 0, rara: 0, epica: 0, lendaria: 0 };

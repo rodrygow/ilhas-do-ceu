@@ -9,6 +9,7 @@ services:
     plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /
+    autoDeployTrigger: commit
     envVars:
       - key: HOST
         value: 0.0.0.0

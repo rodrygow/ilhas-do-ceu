@@ -1,7 +1,8 @@
 // Times salvos de jogadores (partidas assíncronas): quando alguém luta, o time
 // do campo fica salvo no servidor e pode ser enfrentado por outros jogadores.
 
-import { ITEM_BY_ID, UNIT_BY_ID, type ItemId, type UnitInst } from "./core";
+import { UNIT_BY_ID } from "./catalog";
+import { ITEM_BY_ID, type ItemId, type UnitInst } from "./core";
 
 export const MAX_GHOST_UNITS = 6;
 // Times salvos expiram em 7 dias para o arquivo não crescer sem limite.

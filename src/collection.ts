@@ -1,6 +1,7 @@
 // Coleção do jogador: cartas que ele tem, boosters de 6 cartas e o deck usado nas partidas.
 
-import { RARITY_ORDER, UNITS, UNIT_BY_ID, type Rarity } from "./core";
+import { RARITY_ORDER, type Rarity } from "./core";
+import { UNITS, UNIT_BY_ID } from "./catalog";
 
 export const BOOSTER_SIZE = 6;
 export const DECK_SIZE = 10;

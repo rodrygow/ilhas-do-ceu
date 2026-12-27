@@ -5,7 +5,6 @@
 import {
   CLASSES,
   CLASS_BY_ID,
-  HEROES,
   ITEM_BY_ID,
   KEYWORD_NAME,
   KEYWORD_TEXT,
@@ -13,8 +12,6 @@ import {
   RACES,
   RARITY_NAME,
   RARITY_ORDER,
-  UNITS,
-  UNIT_BY_ID,
   isAvailable,
   makeFighter,
   synergiesFor,
@@ -28,6 +25,7 @@ import {
   type UnitDef,
   type UnitInst,
 } from "./core";
+import { HEROES, UNITS, UNIT_BY_ID } from "./catalog";
 import { FIELD_SIZE, HAND_SIZE, Match, REFRESH_COST, SELL_GOLD, goldForRound, shopLevel } from "./game";
 import {
   AVATARS,

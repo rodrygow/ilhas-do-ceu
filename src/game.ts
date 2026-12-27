@@ -1,10 +1,9 @@
 // Partida: jogador humano, 7 robôs, loja, mão, campo, itens, ouro, corações e rodadas.
 
+import { UNITS, UNIT_BY_ID } from "./catalog";
 import {
   CLASSES,
   ITEMS,
-  UNITS,
-  UNIT_BY_ID,
   canEquip,
   itemRewardFor,
   makeRules,

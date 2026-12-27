@@ -35,7 +35,8 @@ import { FRAGMENTS_PER_RARITY,
   starterDeck,
   validateDeck,
 } from "./src/collection";
-import { RARITY_NAME, RARITY_ORDER, UNITS, UNIT_BY_ID } from "./src/core";
+import { UNITS, UNIT_BY_ID } from "./src/catalog";
+import { RARITY_NAME, RARITY_ORDER } from "./src/core";
 import {
   dbEnabled,
   dbLoadAccounts,

@@ -5,10 +5,10 @@
 // Na fase de vidas, quem perde a luta perde 1 vida. Quem zera as vidas sai.
 // O último com vidas é o campeão.
 
+import { UNIT_BY_ID } from "./catalog";
 import {
   CLASSES,
   ITEM_BY_ID,
-  UNIT_BY_ID,
   rng,
   shuffle,
   simulate,

@@ -1,3 +1,382 @@
+// src/catalog.ts
+var CATALOG = [
+  {
+    id: "faisca",
+    cls: "ladina",
+    race: "elfo",
+    variants: [
+      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca" }
+    ]
+  },
+  {
+    id: "pedrinha",
+    cls: "guardiao",
+    race: "anao",
+    variants: [
+      { id: "pedrinha", unitId: "pedrinha", name: "Pedrinha Viva", cost: 1, rarity: "comum", atk: 1, hp: 3, keywords: ["provocar"], icon: "\uD83E\uDEA8" }
+    ]
+  },
+  {
+    id: "broto",
+    cls: "feiticeira",
+    race: "elfo",
+    variants: [
+      { id: "broto", unitId: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["reviver"], icon: "\uD83C\uDF31" }
+    ]
+  },
+  {
+    id: "asa",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "asa", unitId: "asa", name: "Asa de Brisa", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["rajada"], icon: "\uD83E\uDEB6" }
+    ]
+  },
+  {
+    id: "musgo",
+    cls: "feiticeira",
+    race: "besta",
+    variants: [
+      { id: "musgo", unitId: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83C\uDF44" }
+    ]
+  },
+  {
+    id: "gatuno",
+    cls: "ladina",
+    race: "humano",
+    variants: [
+      { id: "gatuno", unitId: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDDE1️" }
+    ]
+  },
+  {
+    id: "escudeiro",
+    cls: "guardiao",
+    race: "humano",
+    variants: [
+      { id: "escudeiro", unitId: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" }
+    ]
+  },
+  {
+    id: "raposinha",
+    cls: "ladina",
+    race: "besta",
+    variants: [
+      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "\uD83E\uDD8A", art: "raposa" }
+    ]
+  },
+  {
+    id: "ladina",
+    cls: "ladina",
+    race: "elfo",
+    variants: [
+      { id: "ladina", unitId: "ladina", name: "Ladina", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada"], icon: "\uD83D\uDDE1️", art: "ladina" }
+    ]
+  },
+  {
+    id: "lobo",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "lobo", unitId: "lobo", name: "Lobo de Névoa", cost: 2, rarity: "comum", atk: 3, hp: 2, keywords: [], icon: "\uD83D\uDC3A", art: "lobo" }
+    ]
+  },
+  {
+    id: "tartaruga",
+    cls: "guardiao",
+    race: "besta",
+    variants: [
+      { id: "tartaruga", unitId: "tartaruga", name: "Tartaruga de Coral", cost: 2, rarity: "comum", atk: 1, hp: 5, keywords: ["provocar"], icon: "\uD83D\uDC22" }
+    ]
+  },
+  {
+    id: "cabra",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "cabra", unitId: "cabra", name: "Cabra da Colina", cost: 2, rarity: "comum", atk: 2, hp: 3, keywords: ["vampiro"], icon: "\uD83D\uDC10" }
+    ]
+  },
+  {
+    id: "escaravelho",
+    cls: "guardiao",
+    race: "anao",
+    variants: [
+      { id: "escaravelho", unitId: "escaravelho", name: "Escaravelho Rúnico", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["escudo"], icon: "\uD83E\uDEB2" }
+    ]
+  },
+  {
+    id: "ursozinho",
+    cls: "guardiao",
+    race: "besta",
+    variants: [
+      { id: "ursozinho", unitId: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" }
+    ]
+  },
+  {
+    id: "curandeira",
+    cls: "feiticeira",
+    race: "humano",
+    variants: [
+      { id: "curandeira", unitId: "curandeira", name: "Curandeira da Vila", cost: 2, rarity: "rara", atk: 1, hp: 3, keywords: ["vampiro", "reviver"], icon: "\uD83C\uDF3F" }
+    ]
+  },
+  {
+    id: "mestre",
+    cls: "ladina",
+    race: "humano",
+    variants: [
+      { id: "mestre", unitId: "mestre", name: "Mestre Espadachim", cost: 2, rarity: "comum", atk: 3, hp: 2, keywords: [], icon: "⚔️" }
+    ]
+  },
+  {
+    id: "urso",
+    cls: "guardiao",
+    race: "besta",
+    variants: [
+      { id: "urso", unitId: "urso", name: "Urso de Geada", cost: 3, rarity: "rara", atk: 3, hp: 5, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" }
+    ]
+  },
+  {
+    id: "garca",
+    cls: "feiticeira",
+    race: "elfo",
+    variants: [
+      { id: "garca", unitId: "garca", name: "Garça de Papel", cost: 3, rarity: "rara", atk: 4, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDD4A️", art: "garca" }
+    ]
+  },
+  {
+    id: "baleia",
+    cls: "feiticeira",
+    race: "besta",
+    variants: [
+      { id: "baleia", unitId: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83D\uDC0B" }
+    ]
+  },
+  {
+    id: "tigre",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "tigre", unitId: "tigre", name: "Tigre de Âmbar", cost: 3, rarity: "rara", atk: 4, hp: 2, keywords: ["escudo"], icon: "\uD83D\uDC05" }
+    ]
+  },
+  {
+    id: "ourico",
+    cls: "guardiao",
+    race: "anao",
+    variants: [
+      { id: "ourico", unitId: "ourico", name: "Ouriço de Ferro", cost: 3, rarity: "rara", atk: 2, hp: 3, keywords: ["provocar", "escudo"], icon: "\uD83E\uDD94" }
+    ]
+  },
+  {
+    id: "raposa",
+    cls: "ladina",
+    race: "elfo",
+    variants: [
+      { id: "raposa", unitId: "raposa", name: "Raposa Astral", cost: 3, rarity: "rara", atk: 3, hp: 3, keywords: ["rajada", "vampiro"], icon: "\uD83E\uDD8A", art: "raposa" }
+    ]
+  },
+  {
+    id: "capitao",
+    cls: "guardiao",
+    race: "humano",
+    variants: [
+      { id: "capitao", unitId: "capitao", name: "Capitão da Guarda", cost: 3, rarity: "epica", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "\uD83D\uDEE1️" }
+    ]
+  },
+  {
+    id: "cacador",
+    cls: "fera",
+    race: "humano",
+    variants: [
+      { id: "cacador", unitId: "cacador", name: "Caçador de Feras", cost: 3, rarity: "rara", atk: 4, hp: 2, keywords: ["rajada"], icon: "\uD83C\uDFF9" }
+    ]
+  },
+  {
+    id: "mercenario",
+    cls: null,
+    race: null,
+    variants: [
+      { id: "mercenario", unitId: "mercenario", name: "Mercenário", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: ["escudo"], icon: "\uD83E\uDE96" }
+    ]
+  },
+  {
+    id: "lua",
+    cls: "ladina",
+    race: "elfo",
+    variants: [
+      { id: "lua", unitId: "lua", name: "Lâmina da Lua", cost: 4, rarity: "epica", atk: 5, hp: 4, keywords: ["rajada"], icon: "\uD83C\uDF19" }
+    ]
+  },
+  {
+    id: "muralha",
+    cls: "guardiao",
+    race: "anao",
+    variants: [
+      { id: "muralha", unitId: "muralha", name: "Muralha de Nuvem", cost: 4, rarity: "epica", atk: 3, hp: 8, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" }
+    ]
+  },
+  {
+    id: "cometa",
+    cls: "feiticeira",
+    race: "elfo",
+    variants: [
+      { id: "cometa", unitId: "cometa", name: "Arauto do Cometa", cost: 4, rarity: "epica", atk: 5, hp: 4, keywords: ["vampiro", "reviver"], icon: "☄️" }
+    ]
+  },
+  {
+    id: "onca",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "onca", unitId: "onca", name: "Onça das Nuvens", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["vampiro"], icon: "\uD83D\uDC06" }
+    ]
+  },
+  {
+    id: "lobao",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "\uD83D\uDC3A", art: "lobo" }
+    ]
+  },
+  {
+    id: "paladino",
+    cls: "guardiao",
+    race: "humano",
+    variants: [
+      { id: "paladino", unitId: "paladino", name: "Paladino do Céu", cost: 4, rarity: "epica", atk: 5, hp: 6, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDEE1️" }
+    ]
+  },
+  {
+    id: "arcanista",
+    cls: "feiticeira",
+    race: "elfo",
+    variants: [
+      { id: "arcanista", unitId: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨", art: "faisca" }
+    ]
+  },
+  {
+    id: "assassino",
+    cls: "ladina",
+    race: "humano",
+    variants: [
+      { id: "assassino", unitId: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", atk: 6, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDDE1️" }
+    ]
+  },
+  {
+    id: "mascaras",
+    cls: "ladina",
+    race: "elfo",
+    variants: [
+      { id: "mascaras", unitId: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "\uD83C\uDFAD", art: "ladina" }
+    ]
+  },
+  {
+    id: "tita",
+    cls: "guardiao",
+    race: "anao",
+    variants: [
+      { id: "tita", unitId: "tita", name: "Titã de Névoa", cost: 5, rarity: "lendaria", atk: 5, hp: 10, keywords: ["provocar", "escudo"], icon: "\uD83D\uDDFF" }
+    ]
+  },
+  {
+    id: "estrela",
+    cls: "feiticeira",
+    race: "elfo",
+    variants: [
+      { id: "estrela", unitId: "estrela", name: "Estrela Cadente", cost: 5, rarity: "lendaria", atk: 7, hp: 6, keywords: ["rajada", "ultimo_suspiro"], icon: "\uD83C\uDF20" }
+    ]
+  },
+  {
+    id: "dragao",
+    cls: "fera",
+    race: "besta",
+    variants: [
+      { id: "dragao", unitId: "dragao", name: "Dragão das Nuvens", cost: 5, rarity: "lendaria", atk: 8, hp: 7, keywords: ["vampiro"], icon: "\uD83D\uDC09" }
+    ]
+  },
+  {
+    id: "arquimaga",
+    cls: "feiticeira",
+    race: "elfo",
+    variants: [
+      { id: "arquimaga", unitId: "arquimaga", name: "Arquimaga Élfica", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" }
+    ]
+  },
+  {
+    id: "general",
+    cls: "guardiao",
+    race: "anao",
+    variants: [
+      { id: "general", unitId: "general", name: "General Anão", cost: 5, rarity: "lendaria", atk: 6, hp: 9, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83E\uDE93" }
+    ]
+  },
+  {
+    id: "mestre_ladrao",
+    cls: "ladina",
+    race: "humano",
+    variants: [
+      { id: "mestre_ladrao", unitId: "mestre_ladrao", name: "Mestre dos Ladrões", cost: 5, rarity: "lendaria", atk: 7, hp: 5, keywords: ["vampiro", "reviver"], icon: "\uD83D\uDDE1️" }
+    ]
+  },
+  {
+    id: "raposa_nove",
+    cls: "fera",
+    race: "elfo",
+    variants: [
+      { id: "raposa_nove", unitId: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "\uD83E\uDD8A", art: "raposa" }
+    ]
+  },
+  {
+    id: "hero_vento",
+    cls: null,
+    race: null,
+    variants: [
+      { id: "hero_vento", unitId: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: [], icon: "\uD83C\uDF2A️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } }
+    ]
+  },
+  {
+    id: "hero_forja",
+    cls: null,
+    race: null,
+    variants: [
+      { id: "hero_forja", unitId: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } }
+    ]
+  },
+  {
+    id: "hero_sombra",
+    cls: null,
+    race: null,
+    variants: [
+      { id: "hero_sombra", unitId: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", atk: 3, hp: 6, keywords: [], icon: "\uD83C\uDF11", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } }
+    ]
+  }
+];
+var CATALOG_UNIT_BY_ID = Object.fromEntries(CATALOG.map((u) => [u.id, u]));
+var BASE_VARIANTS = CATALOG.map((u) => u.variants[0]);
+var UNITS = CATALOG.flatMap((u) => u.variants.map((v) => {
+  const def = {
+    id: v.id,
+    name: v.name,
+    cost: v.cost,
+    rarity: v.rarity,
+    cls: u.cls,
+    race: u.race,
+    atk: v.atk,
+    hp: v.hp,
+    keywords: v.keywords,
+    icon: v.icon
+  };
+  if (v.art)
+    def.art = v.art;
+  if (v.hero)
+    def.hero = v.hero;
+  return def;
+}));
+var UNIT_BY_ID = Object.fromEntries(UNITS.map((u) => [u.id, u]));
+var HEROES = UNITS.filter((u) => !!u.hero);
+
 // src/core.ts
 var RARITY_NAME = {
   comum: "Comum",
@@ -22,54 +401,6 @@ var KEYWORD_NAME = {
   reviver: "Reviver",
   ultimo_suspiro: "Último suspiro"
 };
-var UNITS = [
-  { id: "faisca", name: "Faísca", cost: 1, rarity: "comum", cls: "ladina", race: "elfo", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca" },
-  { id: "pedrinha", name: "Pedrinha Viva", cost: 1, rarity: "comum", cls: "guardiao", race: "anao", atk: 1, hp: 3, keywords: ["provocar"], icon: "\uD83E\uDEA8" },
-  { id: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", cls: "feiticeira", race: "elfo", atk: 1, hp: 2, keywords: ["reviver"], icon: "\uD83C\uDF31" },
-  { id: "asa", name: "Asa de Brisa", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: ["rajada"], icon: "\uD83E\uDEB6" },
-  { id: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", cls: "feiticeira", race: "besta", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83C\uDF44" },
-  { id: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", cls: "ladina", race: "humano", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDDE1️" },
-  { id: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", cls: "guardiao", race: "humano", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" },
-  { id: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", cls: "ladina", race: "besta", atk: 2, hp: 1, keywords: [], icon: "\uD83E\uDD8A", art: "raposa" },
-  { id: "ladina", name: "Ladina", cost: 2, rarity: "rara", cls: "ladina", race: "elfo", atk: 2, hp: 2, keywords: ["rajada"], icon: "\uD83D\uDDE1️", art: "ladina" },
-  { id: "lobo", name: "Lobo de Névoa", cost: 2, rarity: "comum", cls: "fera", race: "besta", atk: 3, hp: 2, keywords: [], icon: "\uD83D\uDC3A", art: "lobo" },
-  { id: "tartaruga", name: "Tartaruga de Coral", cost: 2, rarity: "comum", cls: "guardiao", race: "besta", atk: 1, hp: 5, keywords: ["provocar"], icon: "\uD83D\uDC22" },
-  { id: "cabra", name: "Cabra da Colina", cost: 2, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 3, keywords: ["vampiro"], icon: "\uD83D\uDC10" },
-  { id: "escaravelho", name: "Escaravelho Rúnico", cost: 2, rarity: "rara", cls: "guardiao", race: "anao", atk: 2, hp: 2, keywords: ["escudo"], icon: "\uD83E\uDEB2" },
-  { id: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", cls: "guardiao", race: "besta", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" },
-  { id: "curandeira", name: "Curandeira da Vila", cost: 2, rarity: "rara", cls: "feiticeira", race: "humano", atk: 1, hp: 3, keywords: ["vampiro", "reviver"], icon: "\uD83C\uDF3F" },
-  { id: "mestre", name: "Mestre Espadachim", cost: 2, rarity: "comum", cls: "ladina", race: "humano", atk: 3, hp: 2, keywords: [], icon: "⚔️" },
-  { id: "urso", name: "Urso de Geada", cost: 3, rarity: "rara", cls: "guardiao", race: "besta", atk: 3, hp: 5, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" },
-  { id: "garca", name: "Garça de Papel", cost: 3, rarity: "rara", cls: "feiticeira", race: "elfo", atk: 4, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDD4A️", art: "garca" },
-  { id: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", cls: "feiticeira", race: "besta", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83D\uDC0B" },
-  { id: "tigre", name: "Tigre de Âmbar", cost: 3, rarity: "rara", cls: "fera", race: "besta", atk: 4, hp: 2, keywords: ["escudo"], icon: "\uD83D\uDC05" },
-  { id: "ourico", name: "Ouriço de Ferro", cost: 3, rarity: "rara", cls: "guardiao", race: "anao", atk: 2, hp: 3, keywords: ["provocar", "escudo"], icon: "\uD83E\uDD94" },
-  { id: "raposa", name: "Raposa Astral", cost: 3, rarity: "rara", cls: "ladina", race: "elfo", atk: 3, hp: 3, keywords: ["rajada", "vampiro"], icon: "\uD83E\uDD8A", art: "raposa" },
-  { id: "capitao", name: "Capitão da Guarda", cost: 3, rarity: "epica", cls: "guardiao", race: "humano", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "\uD83D\uDEE1️" },
-  { id: "cacador", name: "Caçador de Feras", cost: 3, rarity: "rara", cls: "fera", race: "humano", atk: 4, hp: 2, keywords: ["rajada"], icon: "\uD83C\uDFF9" },
-  { id: "mercenario", name: "Mercenário", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: ["escudo"], icon: "\uD83E\uDE96" },
-  { id: "lua", name: "Lâmina da Lua", cost: 4, rarity: "epica", cls: "ladina", race: "elfo", atk: 5, hp: 4, keywords: ["rajada"], icon: "\uD83C\uDF19" },
-  { id: "muralha", name: "Muralha de Nuvem", cost: 4, rarity: "epica", cls: "guardiao", race: "anao", atk: 3, hp: 8, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" },
-  { id: "cometa", name: "Arauto do Cometa", cost: 4, rarity: "epica", cls: "feiticeira", race: "elfo", atk: 5, hp: 4, keywords: ["vampiro", "reviver"], icon: "☄️" },
-  { id: "onca", name: "Onça das Nuvens", cost: 4, rarity: "epica", cls: "fera", race: "besta", atk: 5, hp: 5, keywords: ["vampiro"], icon: "\uD83D\uDC06" },
-  { id: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", cls: "fera", race: "besta", atk: 5, hp: 5, keywords: ["rajada"], icon: "\uD83D\uDC3A", art: "lobo" },
-  { id: "paladino", name: "Paladino do Céu", cost: 4, rarity: "epica", cls: "guardiao", race: "humano", atk: 5, hp: 6, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83D\uDEE1️" },
-  { id: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", cls: "feiticeira", race: "elfo", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨", art: "faisca" },
-  { id: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", cls: "ladina", race: "humano", atk: 6, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDDE1️" },
-  { id: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", cls: "ladina", race: "elfo", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "\uD83C\uDFAD", art: "ladina" },
-  { id: "tita", name: "Titã de Névoa", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 5, hp: 10, keywords: ["provocar", "escudo"], icon: "\uD83D\uDDFF" },
-  { id: "estrela", name: "Estrela Cadente", cost: 5, rarity: "lendaria", cls: "feiticeira", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "ultimo_suspiro"], icon: "\uD83C\uDF20" },
-  { id: "dragao", name: "Dragão das Nuvens", cost: 5, rarity: "lendaria", cls: "fera", race: "besta", atk: 8, hp: 7, keywords: ["vampiro"], icon: "\uD83D\uDC09" },
-  { id: "arquimaga", name: "Arquimaga Élfica", cost: 5, rarity: "epica", cls: "feiticeira", race: "elfo", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" },
-  { id: "general", name: "General Anão", cost: 5, rarity: "lendaria", cls: "guardiao", race: "anao", atk: 6, hp: 9, keywords: ["provocar", "ultimo_suspiro"], icon: "\uD83E\uDE93" },
-  { id: "mestre_ladrao", name: "Mestre dos Ladrões", cost: 5, rarity: "lendaria", cls: "ladina", race: "humano", atk: 7, hp: 5, keywords: ["vampiro", "reviver"], icon: "\uD83D\uDDE1️" },
-  { id: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", cls: "fera", race: "elfo", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "\uD83E\uDD8A", art: "raposa" },
-  { id: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", cls: null, race: null, atk: 4, hp: 4, keywords: [], icon: "\uD83C\uDF2A️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
-  { id: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", cls: null, race: null, atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } },
-  { id: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", cls: null, race: null, atk: 3, hp: 6, keywords: [], icon: "\uD83C\uDF11", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } }
-];
-var UNIT_BY_ID = Object.fromEntries(UNITS.map((u) => [u.id, u]));
-var HEROES = UNITS.filter((u) => !!u.hero);
 function statsFor(def, stars) {
   const mult = 2 ** (stars - 1);
   return { atk: def.atk * mult, hp: def.hp * mult };
@@ -1806,7 +2137,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.3";
+var APP_VERSION = "1.3.4";
 
 // src/main.ts
 var root = document.getElementById("app");

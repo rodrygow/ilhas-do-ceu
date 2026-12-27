@@ -60,6 +60,7 @@ import {
   restoreTournamentState,
   saveTournamentState,
   type FightOutcome,
+  type ResolvedRound,
   type SavedTournamentState,
 } from "./tournament";
 import { APP_VERSION } from "./version";
@@ -99,7 +100,7 @@ let profileDraft: { nickname: string; avatar: string } | null = null;
 
 let tour: Tournament | null = null;
 let match: Match;
-let view: "tload" | "recruit" | "battle" | "end" = "recruit";
+let view: "tload" | "recruit" | "battle" | "result" | "end" = "recruit";
 let battle: BattleState | null = null;
 let diary: string[] = [];
 let sel: Selection = null;
@@ -117,8 +118,11 @@ let loadStage: "loading" | "ready" = "loading";
 let loadTimer: number | null = null;
 let ghostLoading = false; // buscando o time salvo de outro jogador para a rodada
 let savedRun: { v: string; at: number; state: SavedTournamentState } | null = null;
-let saveTimer: number | null = null;
 let runToken = 0; // identifica o torneio atual (evita salvar torneio antigo)
+let runSave: "idle" | "saving" | "saved" | "error" = "idle";
+let fighting = false; // trava o botão Lutar (evita clique duplo)
+let saveChain: Promise<void> = Promise.resolve(); // fila de saves do torneio
+let savePending = false;
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
@@ -133,6 +137,8 @@ async function api(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      // Keepalive: o save do torneio termina mesmo se a página recarregar na hora.
+      keepalive: path === "/api/tournament/save",
     });
     const data = (await r.json().catch(() => ({}))) as Record<string, unknown>;
     return { ok: r.ok, status: r.status, data };
@@ -472,10 +478,9 @@ function logout(): void {
   tour = null;
   savedRun = null;
   runToken++;
-  if (saveTimer !== null) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
+  runSave = "idle";
+  savePending = false;
+  fighting = false;
   battle = null;
   boosterReveal = null;
   deckDraft = null;
@@ -503,10 +508,7 @@ function play(): void {
     loadTimer = null;
   }
   runToken++;
-  if (saveTimer !== null) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
+  savePending = false;
   savedRun = null;
   // Novo torneio apaga o torneio salvo anterior.
   void api("/api/tournament/save", { username: account.username, pin: sessionPin, state: null });
@@ -529,6 +531,8 @@ function play(): void {
   coinsGained = 0;
   levelUp = null;
   saveState = "idle";
+  runSave = "idle";
+  fighting = false;
   ghostLoading = false;
   view = "tload";
   loadStage = "loading";
@@ -546,6 +550,7 @@ function enterTournament(): void {
   tour.startNextRound();
   view = "recruit";
   render();
+  void persistRun();
   void loadGhost();
 }
 
@@ -575,18 +580,76 @@ function clearSavedRun(): void {
   void api("/api/tournament/save", { username: acc.username, pin, state: null });
 }
 
+// Indicador curto de save e trava dos botões Lutar/Continuar.
+function savePillText(): string {
+  if (runSave === "saving") return "💾 salvando…";
+  if (runSave === "error") return "⚠️ não salvou — tente de novo";
+  if (runSave === "saved") return "💾 salvo";
+  return "";
+}
+
+function updateSavePill(): void {
+  const pill = document.getElementById("save-pill");
+  if (pill) pill.textContent = savePillText();
+  const btn = document.getElementById("fight-btn") as HTMLButtonElement | null;
+  if (btn) btn.disabled = fighting || ghostLoading || runSave === "saving";
+  const cont = document.getElementById("continue-btn") as HTMLButtonElement | null;
+  if (cont) cont.disabled = runSave === "saving";
+}
+
+// Salva o torneio atual no servidor agora (sem atraso). Em fila: se já houver
+// um save em andamento, salva o estado mais recente logo depois dele.
+function persistRun(): Promise<void> {
+  if (!account || !tour || tour.finished) return Promise.resolve();
+  const token = runToken;
+  savePending = true;
+  runSave = "saving";
+  updateSavePill();
+  saveChain = saveChain
+    .then(async () => {
+      if (!savePending) return;
+      savePending = false;
+      if (token !== runToken || !account || !tour || tour.finished) return;
+      const state = saveTournamentState(tour);
+      const res = await api("/api/tournament/save", {
+        username: account.username,
+        pin: sessionPin,
+        v: APP_VERSION,
+        state,
+      });
+      if (token !== runToken) return;
+      if (res.ok) {
+        savedRun = { v: APP_VERSION, at: Date.now(), state };
+        runSave = savePending ? "saving" : "saved";
+      } else {
+        savedRun = null;
+        runSave = "error";
+      }
+      updateSavePill();
+    })
+    .catch(() => {
+      if (token === runToken) {
+        runSave = "error";
+        updateSavePill();
+      }
+    });
+  return saveChain;
+}
+
+// Renderiza e já dispara o save (para toda mudança de estado do torneio).
+function commit(): void {
+  render();
+  void persistRun();
+}
+
 // Volta para o início a partir do recrutar: salva o torneio antes de sair.
 async function backToHome(): Promise<void> {
   if (!account || busy) return;
-  if (saveTimer !== null) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
   const t = tour;
   const token = runToken;
   if (t && !t.finished) {
     busy = true;
-    await saveRunNow();
+    await persistRun();
     busy = false;
     if (runToken !== token) return;
   }
@@ -594,7 +657,9 @@ async function backToHome(): Promise<void> {
   battle = null;
   ghostLoading = false;
   tour = null;
-  homeMsg = savedRun ? "ok:Torneio salvo. Use Continuar torneio para voltar." : "err:Não deu para salvar o torneio. Tente de novo.";
+  homeMsg = runSave === "error" || !savedRun
+    ? "err:Não deu para salvar o torneio. Tente de novo."
+    : "ok:Torneio salvo. Use Continuar torneio para voltar.";
   screen = "home";
   render();
 }
@@ -602,11 +667,10 @@ async function backToHome(): Promise<void> {
 // Abandona o torneio atual e apaga o torneio salvo no servidor e na tela.
 function abandonRun(): void {
   if (!window.confirm("Abandonar o torneio? O torneio salvo será apagado.")) return;
-  if (saveTimer !== null) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
   runToken++;
+  savePending = false;
+  runSave = "idle";
+  fighting = false;
   stopTimer();
   battle = null;
   ghostLoading = false;
@@ -615,27 +679,6 @@ function abandonRun(): void {
   homeMsg = "ok:Torneio abandonado.";
   screen = "home";
   render();
-}
-
-// Salva o torneio atual no servidor (com atraso leve para juntar ações seguidas).
-function queueSave(): void {
-  if (!account || !tour || tour.finished) return;
-  if (saveTimer !== null) clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    saveTimer = null;
-    void saveRunNow();
-  }, 800);
-}
-
-async function saveRunNow(): Promise<void> {
-  if (!account || !tour || tour.finished) return;
-  const token = runToken;
-  const state = saveTournamentState(tour);
-  const body = { username: account.username, pin: sessionPin, v: APP_VERSION, state };
-  const res = await api("/api/tournament/save", body);
-  if (token !== runToken) return;
-  if (res.ok) savedRun = { v: APP_VERSION, at: Date.now(), state };
-  else savedRun = null;
 }
 
 function continueTournament(): void {
@@ -656,7 +699,7 @@ function continueTournament(): void {
   homeMsg = "";
   tour = t;
   match = t.match;
-  diary = [];
+  diary = t.resolved ? [...t.resolved.notes].reverse().slice(0, 16) : [];
   battle = null;
   sel = null;
   drag = null;
@@ -664,11 +707,15 @@ function continueTournament(): void {
   coinsGained = 0;
   levelUp = null;
   saveState = "idle";
+  runSave = "idle";
+  savePending = false;
+  fighting = false;
   ghostLoading = false;
-  view = "recruit";
+  // Rodada já resolvida: cai na tela de resultado gravada, nunca na preparação dela.
+  view = t.resolved ? "result" : "recruit";
   screen = "game";
   render();
-  void loadGhost();
+  if (!t.resolved) void loadGhost();
 }
 
 // Busca o time salvo de outro jogador para a rodada atual. Se não existir,
@@ -1039,7 +1086,8 @@ function recruitHtml(): string {
         <h2>Seu campo <small>6 espaços · atacam da esquerda para a direita (1 → 6)</small></h2>
         <div class="field-row" data-drop="field" data-i="${FIELD_SIZE}">${fieldHtml()}</div>
         <div class="actions">
-          <button class="btn primary" data-act="fight" ${ghostLoading ? "disabled" : ""}>Pronto — Lutar! ⚔</button>
+          <button class="btn primary" id="fight-btn" data-act="fight" ${fighting || ghostLoading || runSave === "saving" ? "disabled" : ""}>${fighting ? "Lutando…" : "Pronto — Lutar! ⚔"}</button>
+          <span class="pill" id="save-pill">${savePillText()}</span>
           <button class="btn" data-act="back-home" ${busy ? "disabled" : ""}>Voltar ao início</button>
           <button class="btn" data-act="abandon-run" ${busy ? "disabled" : ""}>Abandonar torneio</button>
         </div>
@@ -1186,7 +1234,46 @@ function showResult(): void {
     resEl.innerHTML = `<h2 class="result ${cls}">${battle.label}</h2>`;
   }
   const actEl = document.getElementById("battle-actions");
-  if (actEl) actEl.innerHTML = `<button class="btn primary" data-act="continue">Continuar</button>`;
+  if (actEl) actEl.innerHTML = `<button class="btn primary" id="continue-btn" data-act="continue" ${runSave === "saving" ? "disabled" : ""}>Continuar</button>`;
+}
+
+// Texto do resultado já gravado (tela de resultado ao retomar um save resolvido).
+function resultLabel(rv: ResolvedRound): string {
+  if (rv.phase === "grupos") {
+    return rv.winner === "a"
+      ? `Vitória! +${rv.pointsGained} pontos`
+      : rv.winner === "draw"
+        ? `Empate — +${rv.pointsGained} ponto`
+        : "Derrota — +0 pontos";
+  }
+  return rv.winner === "a"
+    ? `Vitória! ${rv.opponentName} perdeu 1 vida`
+    : rv.winner === "draw"
+      ? "Empate — ninguém perdeu vida"
+      : `Derrota — você perdeu 1 vida (${rv.humanLives} ❤ restantes)`;
+}
+
+// Tela de resultado gravada: mostra só o que já está salvo no servidor.
+function resultHtml(): string {
+  const t = tour;
+  const rv = t?.resolved;
+  if (!t || !rv) return recruitHtml();
+  const cls = rv.winner === "a" ? "win" : rv.winner === "b" ? "lose" : "drawres";
+  return `${headerHtml()}
+  <div class="overlay">
+    <div class="overlay-card">
+      <div class="bhead">
+        <span class="side-name foe-name">${esc(rv.opponentAvatar)} ${esc(rv.opponentName)}</span>
+        <span class="vs">vs</span>
+        <span class="side-name you-name">${account?.avatar ?? ""} ${esc(t.human.name)}</span>
+      </div>
+      <div class="bresult-slot"><h2 class="result ${cls}">${esc(resultLabel(rv))}</h2></div>
+      <p class="muted">Resultado já gravado. A próxima rodada começa ao continuar.</p>
+      <div class="actions">
+        <button class="btn primary" id="continue-btn" data-act="continue" ${runSave === "saving" ? "disabled" : ""}>Continuar</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 function endHtml(): string {
@@ -1556,11 +1643,12 @@ function render(): void {
     root.innerHTML = loadHtml();
   } else if (view === "battle") {
     root.innerHTML = battleHtml();
+  } else if (view === "result") {
+    root.innerHTML = resultHtml();
   } else if (view === "end") {
     root.innerHTML = endHtml();
   } else {
     root.innerHTML = recruitHtml();
-    queueSave();
   }
 }
 
@@ -1594,54 +1682,52 @@ function finishBattle(): void {
   showResult();
 }
 
-function startFight(): void {
-  if (view !== "recruit" || !tour || tour.finished || ghostLoading) return;
+// Clicar em Lutar: trava o botão, resolve o combate e grava o estado JÁ COM o
+// resultado aplicado no servidor. Só depois mostra a animação/tela de resultado.
+async function startFight(): Promise<void> {
+  if (view !== "recruit" || !tour || tour.finished || ghostLoading || fighting) return;
   if (match.levelDraft) return; // escolha de item pendente ao subir o nível da loja
+  const t = tour;
+  const token = runToken;
+  fighting = true;
+  sel = null;
+  render(); // trava o botão (sem clique duplo)
   void submitTeam();
-  const out: FightOutcome = tour.resolveHumanFight();
+  // Idempotente: se a rodada já foi resolvida, devolve o mesmo resultado.
+  const out: FightOutcome = t.resolveHumanFight();
+  await persistRun();
+  if (tour !== t || runToken !== token) {
+    fighting = false;
+    return;
+  }
+  if (runSave === "error") {
+    // Não gravou: não mostra resultado. O botão volta para tentar de novo.
+    fighting = false;
+    render();
+    return;
+  }
+  fighting = false;
   diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
   if (out.finished) {
     clearSavedRun();
     void saveResult();
   }
   const res = out.result;
-  const opp = out.opponent;
-  if (!res || !opp) {
-    if (tour.finished) {
-      view = "end";
-    } else {
-      tour.startNextRound();
-    }
+  const rv = t.resolved;
+  if (!res || !rv) {
+    // Sem animação disponível: mostra a tela de resultado gravada.
+    view = t.finished ? "end" : "result";
     render();
     return;
   }
-  const ghost = opp.ghost && opp.ghost.round === tour.match.round ? opp.ghost : null;
-  const oppName = ghost ? ghost.nickname : opp.name;
-  const oppAvatar = ghost ? ghost.avatar : opp.avatar;
-  let label: string;
-  if (out.phase === "grupos") {
-    label =
-      res.winner === "a"
-        ? `Vitória! +${out.pointsGained} pontos`
-        : res.winner === "draw"
-          ? `Empate — +${out.pointsGained} ponto`
-          : "Derrota — +0 pontos";
-  } else {
-    label =
-      res.winner === "a"
-        ? `Vitória! ${oppName} perdeu 1 vida`
-        : res.winner === "draw"
-          ? "Empate — ninguém perdeu vida"
-          : `Derrota — você perdeu 1 vida (${out.humanLives} ❤ restantes)`;
-  }
   battle = {
-    opponent: `${esc(oppAvatar)} ${esc(oppName)}`,
+    opponent: `${esc(rv.opponentAvatar)} ${esc(rv.opponentName)}`,
     result: res,
     step: -1,
     done: false,
     timer: null,
     damage: 0,
-    label,
+    label: resultLabel(rv),
   };
   view = "battle";
   render();
@@ -1664,20 +1750,22 @@ function startFight(): void {
 }
 
 function continueAfterBattle(): void {
+  if (!tour || runSave === "saving") return;
+  if (view !== "battle" && view !== "result") return;
   stopTimer();
   battle = null;
   sel = null;
-  if (tour!.finished) {
+  if (tour.finished) {
     clearSavedRun();
     view = "end";
-  } else {
-    tour!.startNextRound();
-    view = "recruit";
     render();
-    void loadGhost();
     return;
   }
+  tour.startNextRound();
+  view = "recruit";
   render();
+  void persistRun();
+  void loadGhost();
 }
 
 // ---------- cliques (selecionar e mover) ----------
@@ -1815,79 +1903,88 @@ document.addEventListener("click", (ev) => {
     case "buy":
       match.buy(i);
       sel = null;
-      render();
+      commit();
       break;
     case "sell-hand":
       match.sell("hand", i);
       sel = null;
-      render();
+      commit();
       break;
     case "sell-field":
       match.sell("field", i);
       sel = null;
-      render();
+      commit();
       break;
     case "refresh":
       match.refresh();
       sel = null;
-      render();
+      commit();
       break;
     case "pick-level-item":
       if (match.chooseLevelItem(el.dataset.v ?? "")) {
         sel = null;
-        render();
+        commit();
       }
       break;
     case "field-left":
       if (i > 0) {
         match.moveFieldToSlot(i, i - 1);
         sel = null;
-        render();
+        commit();
       }
       break;
     case "field-right":
       if (i < match.human.field.length - 1) {
         match.moveFieldToSlot(i, i + 1);
         sel = null;
-        render();
+        commit();
       }
       break;
     case "pick-hand": {
+      let changed = false;
       if (sel?.kind === "field") {
-        match.moveFieldToHand(sel.index);
+        changed = match.moveFieldToHand(sel.index);
         sel = null;
       } else if (sel?.kind === "hand" && sel.index === i) {
         sel = null;
       } else {
         sel = { kind: "hand", index: i };
       }
-      render();
+      if (changed) commit();
+      else render();
       break;
     }
     case "pick-field": {
+      let changed = false;
       if (sel?.kind === "hand") {
-        match.moveHandToField(sel.index, i);
+        changed = match.moveHandToField(sel.index, i);
         sel = null;
       } else if (sel?.kind === "field") {
-        if (sel.index !== i) match.moveFieldToSlot(sel.index, i);
+        if (sel.index !== i) changed = match.moveFieldToSlot(sel.index, i);
         sel = null;
       } else if (sel?.kind === "item") {
-        if (match.equipItem(sel.index, i)) sel = null;
+        if (match.equipItem(sel.index, i)) {
+          sel = null;
+          changed = true;
+        }
       } else {
         sel = { kind: "field", index: i };
       }
-      render();
+      if (changed) commit();
+      else render();
       break;
     }
     case "slot": {
+      let changed = false;
       if (sel?.kind === "hand") {
-        match.moveHandToField(sel.index, i);
+        changed = match.moveHandToField(sel.index, i);
         sel = null;
       } else if (sel?.kind === "field") {
-        match.moveFieldToSlot(sel.index, i);
+        changed = match.moveFieldToSlot(sel.index, i);
         sel = null;
       }
-      render();
+      if (changed) commit();
+      else render();
       break;
     }
     case "pick-item": {
@@ -1897,8 +1994,7 @@ document.addEventListener("click", (ev) => {
       break;
     }
     case "fight":
-      sel = null;
-      startFight();
+      void startFight();
       break;
     case "skip":
       finishBattle();
@@ -2001,10 +2097,10 @@ document.addEventListener("drop", (ev) => {
     if (d.kind === "field") match.moveFieldToHand(d.index);
     else if (d.kind === "shop") match.buy(d.index);
   }
-  sel = null;
-  clearDragMarks();
-  render();
-});
+        sel = null;
+      clearDragMarks();
+      commit();
+    });
 
 document.addEventListener("dragend", () => {
   drag = null;

@@ -857,3 +857,58 @@ console.log("v1.3.0 ok: level-up draft, herois e adjacencia");
   assert(rForja1.startA.filter((f) => f.escudo).length === 1, "forja da Escudo a 1 aliado");
 }
 console.log("v1.3.2 ok: mascara no draft, forja, assassino e feiticeira");
+
+// 9) v1.3.3: resultado gravado uma vez (idempotente), loja exata no save e save antigo compatível
+{
+  const t = new Tournament(2468, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  t.startNextRound();
+  autoPlay(t.match);
+  const shopBefore = [...t.match.shop];
+  const st0 = saveTournamentState(t);
+  const tr0 = restoreTournamentState(JSON.parse(JSON.stringify(st0)))!;
+  assert(tr0.match.shop.join(",") === shopBefore.join(","), "retomar mantem a loja exata (sem rerolar)");
+  const out1 = t.resolveHumanFight();
+  const st1: any = JSON.parse(JSON.stringify(saveTournamentState(t)));
+  assert(
+    st1.resolved && st1.resolved.round === 1 && st1.resolved.winner === out1.result!.winner,
+    "save guarda o resultado da rodada atual",
+  );
+  const raw = JSON.stringify(st1);
+  for (const k of ['"rarity"', '"atk"', '"hp"', '"cls"', '"race"', '"steps"']) {
+    assert(!raw.includes(k), `save nao guarda ${k}`);
+  }
+  const pts = t.human.points;
+  const w = t.human.wins;
+  const l = t.human.losses;
+  const lives = t.human.lives;
+  const out2 = t.resolveHumanFight();
+  assert(out2.result === out1.result && out2.pointsGained === out1.pointsGained, "resolver de novo devolve o mesmo resultado");
+  assert(
+    t.human.points === pts && t.human.wins === w && t.human.losses === l && t.human.lives === lives,
+    "resolver de novo nao conta vitoria/derrota em dobro",
+  );
+  const tr1 = restoreTournamentState(st1)!;
+  assert(tr1.resolved && tr1.resolved.round === 1 && tr1.resolved.winner === out1.result!.winner, "restaura rodada resolvida");
+  assert(tr1.match.shop.join(",") === shopBefore.join(","), "restaura loja exata da rodada resolvida");
+  assert(tr1.human.points === t.human.points && tr1.human.wins === t.human.wins, "placar restaurado igual ao gravado");
+  const out3 = tr1.resolveHumanFight();
+  assert(out3.result === null && out3.pointsGained === out1.pointsGained, "rodada resolvida nao reluta depois de restaurar");
+  assert(
+    tr1.human.points === pts && tr1.human.wins === w && tr1.human.losses === l && tr1.human.lives === lives,
+    "restaurar e resolver de novo nao muda o placar",
+  );
+  tr1.startNextRound();
+  assert(tr1.resolved === null && tr1.match.round === 2, "avancar de rodada limpa o resultado");
+  const st2: any = JSON.parse(JSON.stringify(saveTournamentState(tr1)));
+  assert(st2.resolved === null, "save da rodada seguinte nao tem resultado");
+  delete st2.resolved;
+  const trOld = restoreTournamentState(st2)!;
+  assert(!!trOld && trOld.resolved === null && trOld.match.shop.join(",") === tr1.match.shop.join(","), "save antigo sem resolved restaura sem quebrar");
+  delete st2.match.refreshes;
+  delete st2.match.levelDraft;
+  delete st2.match.deck;
+  assert(!!restoreTournamentState(st2), "save antigo minimo restaura");
+  const bad = { ...st1, resolved: { round: 99, phase: "x", winner: "z" } };
+  assert(restoreTournamentState(bad) === null, "resolved invalido descarta o save com seguranca");
+}
+console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");

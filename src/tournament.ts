@@ -66,6 +66,26 @@ export interface FightOutcome {
   groupPosition: number; // posição do humano no grupo durante a fase de grupos
 }
 
+// Resultado já gravado de uma rodada resolvida (sem atributos de carta).
+// Serve para retomar na tela de resultado e impedir relutar a mesma rodada.
+export interface ResolvedRound {
+  round: number;
+  phase: "grupos" | "vidas";
+  opponentId: string | null;
+  opponentName: string;
+  opponentAvatar: string;
+  winner: "a" | "b" | "draw";
+  pointsGained: number;
+  lifeLost: boolean;
+  finished: boolean;
+  placement: number;
+  humanPoints: number;
+  humanLives: number;
+  qualified: boolean;
+  groupPosition: number;
+  notes: string[];
+}
+
 export interface Profile {
   nickname: string;
   avatar: string;
@@ -133,6 +153,8 @@ export class Tournament {
   humanChampion = false;
   humanGroupPos = 0; // posição final do humano no grupo
   nextUid = 1;
+  resolved: ResolvedRound | null = null; // resultado gravado da rodada atual
+  lastResult: BattleResult | null = null; // resultado da luta em memória (não vai para o save)
 
   constructor(seed: number, profile: Profile, deck: string[] | null = null) {
     this.seed = seed >>> 0;
@@ -256,6 +278,8 @@ export class Tournament {
   // Começa a próxima rodada: ouro, loja nova, times dos robôs e os confrontos.
   startNextRound(): void {
     if (this.finished) return;
+    this.resolved = null;
+    this.lastResult = null;
     this.match.startRound();
     const r = this.match.round;
     for (const e of this.entrants) {
@@ -287,7 +311,9 @@ export class Tournament {
   }
 
   // Roda todas as lutas da rodada (a do humano + as dos robôs) e aplica pontos ou vidas.
+  // Idempotente: se a rodada já foi resolvida, devolve o mesmo resultado sem contar de novo.
   resolveHumanFight(): FightOutcome {
+    if (this.resolved) return this.outcomeFromResolved();
     const phase = this.phase === "vidas" ? "vidas" : "grupos";
     const notes: string[] = [];
     let opponent: Entrant | null = null;
@@ -381,6 +407,27 @@ export class Tournament {
     const groupPos = this.human.group === "A" || this.human.group === "B"
       ? this.standing(this.human.group).indexOf(this.human) + 1
       : 0;
+    if (humanResult && opponent) {
+      const ghost = opponent.ghost && opponent.ghost.round === this.match.round ? opponent.ghost : null;
+      this.resolved = {
+        round: this.match.round,
+        phase,
+        opponentId: opponent.id,
+        opponentName: ghost ? ghost.nickname : opponent.name,
+        opponentAvatar: ghost ? ghost.avatar : opponent.avatar,
+        winner: humanResult.winner,
+        pointsGained,
+        lifeLost,
+        finished: this.finished,
+        placement: this.placement,
+        humanPoints: this.human.points,
+        humanLives: this.human.lives,
+        qualified: this.humanQualified,
+        groupPosition: groupPos,
+        notes: [...notes],
+      };
+      this.lastResult = humanResult;
+    }
     return {
       phase,
       opponent,
@@ -389,11 +436,30 @@ export class Tournament {
       pointsGained,
       lifeLost,
       finished: this.finished,
-      placement: this.human.placement,
+      placement: this.placement,
       humanPoints: this.human.points,
       humanLives: this.human.lives,
       qualified: this.humanQualified,
       groupPosition: groupPos,
+    };
+  }
+
+  private outcomeFromResolved(): FightOutcome {
+    const r = this.resolved!;
+    const opponent = r.opponentId ? this.entrants.find((e) => e.id === r.opponentId) ?? null : null;
+    return {
+      phase: r.phase,
+      opponent,
+      result: this.lastResult,
+      notes: [...r.notes],
+      pointsGained: r.pointsGained,
+      lifeLost: r.lifeLost,
+      finished: r.finished,
+      placement: r.placement,
+      humanPoints: r.humanPoints,
+      humanLives: r.humanLives,
+      qualified: r.qualified,
+      groupPosition: r.groupPosition,
     };
   }
 
@@ -517,6 +583,7 @@ export interface SavedTournamentState {
   humanChampion: boolean;
   humanGroupPos: number;
   nextUid: number;
+  resolved?: ResolvedRound | null; // resultado gravado da rodada atual (opcional: save antigo não tem)
 }
 
 function copyUnits(list: UnitInst[]): UnitInst[] {
@@ -570,6 +637,7 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
     humanChampion: t.humanChampion,
     humanGroupPos: t.humanGroupPos,
     nextUid: t.nextUid,
+    resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
   };
 }
 
@@ -696,6 +764,35 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.humanChampion = raw.humanChampion === true;
   t.humanGroupPos = intIn(raw.humanGroupPos, 0, GROUP_SIZE) ?? 0;
   t.nextUid = intIn(raw.nextUid, 1, 1e9) ?? 1;
+  // resultado já gravado da rodada atual (save antigo não tem: segue como rodada não resolvida)
+  if (raw.resolved !== undefined && raw.resolved !== null) {
+    const rv = raw.resolved;
+    if (!isObj(rv)) return null;
+    const rRound = intIn(rv.round, 1, MAX_LIVES_ROUNDS);
+    const rPhase = rv.phase === "grupos" || rv.phase === "vidas" ? rv.phase : null;
+    const rWinner = rv.winner === "a" || rv.winner === "b" || rv.winner === "draw" ? rv.winner : null;
+    if (rRound === null || rPhase === null || rWinner === null || rRound !== round || rPhase !== phase) return null;
+    t.resolved = {
+      round: rRound,
+      phase: rPhase,
+      opponentId: typeof rv.opponentId === "string" ? rv.opponentId : null,
+      opponentName: typeof rv.opponentName === "string" ? rv.opponentName.slice(0, 32) : "Adversário",
+      opponentAvatar: typeof rv.opponentAvatar === "string" ? rv.opponentAvatar.slice(0, 8) : "🦊",
+      winner: rWinner,
+      pointsGained: intIn(rv.pointsGained, 0, 3) ?? 0,
+      lifeLost: rv.lifeLost === true,
+      finished: rv.finished === true,
+      placement: intIn(rv.placement, 0, 16) ?? 0,
+      humanPoints: intIn(rv.humanPoints, 0, 999) ?? 0,
+      humanLives: intIn(rv.humanLives, 0, LIVES) ?? 0,
+      qualified: rv.qualified === true,
+      groupPosition: intIn(rv.groupPosition, 0, GROUP_SIZE) ?? 0,
+      notes: Array.isArray(rv.notes)
+        ? rv.notes.filter((x): x is string => typeof x === "string").slice(0, 40)
+        : [],
+    };
+    t.lastResult = null;
+  }
   // estado do jogador humano na partida
   t.match.round = round;
   t.match.gold = gold;

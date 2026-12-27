@@ -390,12 +390,6 @@ export const CATALOG: CatalogUnit[] = [
   },
 ];
 
-export const CATALOG_UNIT_BY_ID: Record<string, CatalogUnit> = Object.fromEntries(
-  CATALOG.map((u) => [u.id, u]),
-);
-
-export const BASE_VARIANTS: CardVariant[] = CATALOG.map((u) => u.variants[0]);
-
 // Cartas liberadas hoje: uma por variante do catálogo, com a classe e a raça da unidade.
 export const UNITS: UnitDef[] = CATALOG.flatMap((u) =>
   u.variants.map((v) => {

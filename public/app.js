@@ -353,8 +353,6 @@ var CATALOG = [
     ]
   }
 ];
-var CATALOG_UNIT_BY_ID = Object.fromEntries(CATALOG.map((u) => [u.id, u]));
-var BASE_VARIANTS = CATALOG.map((u) => u.variants[0]);
 var UNITS = CATALOG.flatMap((u) => u.variants.map((v) => {
   const def = {
     id: v.id,

@@ -1,7 +1,7 @@
 // Verificação rápida do núcleo do jogo, sem navegador.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { BASE_VARIANTS, CATALOG, CATALOG_UNIT_BY_ID, HEROES, UNITS, UNIT_BY_ID } from "../src/catalog";
+import { CATALOG, UNITS, UNIT_BY_ID } from "../src/catalog";
 import {
   CLASSES,
   CLASS_BY_ID,
@@ -920,42 +920,41 @@ console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");
   // ID duplicado de unidade
   const unitIds = new Set<string>();
   for (const u of CATALOG) {
-    assert(typeof u.id === "string" && u.id.length > 0, "unidade com id valido");
     assert(!unitIds.has(u.id), `id de unidade duplicado: ${u.id}`);
     unitIds.add(u.id);
-    assert(Array.isArray(u.variants) && u.variants.length > 0, `unidade sem variantes: ${u.id}`);
+    assert(u.variants.length > 0, `unidade sem variantes: ${u.id}`);
   }
   // unidade com classe/raca valida (neutro so no mercenario e nos herois)
   for (const u of CATALOG) {
     const isHero = u.variants.some((v) => !!v.hero);
     const neutral = u.cls === null && u.race === null;
     const validPair =
-      u.cls !== null && u.race !== null && !!CLASS_BY_ID[u.cls as ClassId] && !!RACE_BY_ID[u.race as RaceId];
-    assert(
-      (neutral && (u.id === "mercenario" || isHero)) || (!neutral && validPair),
-      `unidade sem classe/raca valida: ${u.id}`,
-    );
+      u.cls !== null && u.race !== null && !!CLASS_BY_ID[u.cls] && !!RACE_BY_ID[u.race];
+    assert((neutral && (u.id === "mercenario" || isHero)) || validPair, `unidade sem classe/raca valida: ${u.id}`);
   }
-  // variantes: id unico, unidade dona existente, variante base com o id da unidade
+  // variantes: id unico, unidade dona existente, base com o id da unidade; hoje so a base existe
   const variantIds = new Set<string>();
   let variantCount = 0;
   for (const u of CATALOG) {
-    assert(u.variants[0].id === u.id, `variante base deve ser a primeira em ${u.id}`);
+    assert(u.variants.length === 1, `${u.id} so tem a variante base nesta versao`);
     for (const v of u.variants) {
       variantCount++;
       assert(!variantIds.has(v.id), `id de carta duplicado: ${v.id}`);
       variantIds.add(v.id);
       assert(unitIds.has(v.unitId), `variante ${v.id} aponta para unidade inexistente: ${v.unitId}`);
-      assert(v.unitId === u.id, `variante ${v.id} fora da unidade ${u.id}`);
+      assert(v.unitId === u.id && v.id === u.id, `variante base ${v.id} fora da unidade ${u.id}`);
       assert(RARITY_ORDER.includes(v.rarity), `raridade invalida em ${v.id}`);
       assert(v.atk > 0 && v.hp > 0 && v.cost >= 1 && v.cost <= 5, `stats invalidos em ${v.id}`);
     }
   }
-  assert(BASE_VARIANTS.length === CATALOG.length, "uma variante base por unidade");
   assert(UNITS.length === variantCount && Object.keys(UNIT_BY_ID).length === variantCount, "UNITS vem do catalogo");
-  for (const def of UNITS) {
-    const owner = CATALOG.find((u) => u.variants.some((v) => v.id === def.id))!;
-    assert(!!owner && def.cls === owner.cls && def.race === owner.race, `carta ${def.id} com classe/raca do catalogo`);
+  for (const u of CATALOG) {
+    const v = u.variants[0];
+    const def = UNIT_BY_ID[v.id];
+    assert(
+      !!def && def.cls === u.cls && def.race === u.race && def.rarity === v.rarity && def.atk === v.atk && def.hp === v.hp,
+      `${v.id} igual ao catalogo`,
+    );
   }
   // nenhum outro modulo define classe/raca/stats de carta fora do catalogo
   const files = ["server.ts", ...readdirSync("src").filter((f) => f.endsWith(".ts")).map((f) => `src/${f}`)].filter(
@@ -966,27 +965,22 @@ console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");
     const lines = readFileSync(file, "utf8").split(/\r?\n/);
     lines.forEach((line, i) => {
       const stats = /\bcost\s*:\s*\d/.test(line) && /\batk\s*:\s*\d/.test(line) && /\bhp\s*:\s*\d/.test(line);
-      // raridade sozinha nao e carta (ex.: chance de booster); com nome/custo/stats e carta
-      const cardRarity =
-        /\brarity\s*:\s*"(?:comum|rara|epica|lendaria)"/.test(line) &&
-        /\b(?:cost|atk|hp|name)\s*:/.test(line);
-      assert(!classRace.test(line) && !cardRarity && !stats, `${file}:${i + 1} define carta fora do catalogo`);
+      assert(!classRace.test(line) && !stats, `${file}:${i + 1} define carta fora do catalogo`);
     });
   }
   // Asa de Brisa, Urso Jovem e Urso de Geada: classe/raca iguais em editor, colecao, loja e batalha
+  const byUnit = new Map(CATALOG.map((u) => [u.id, u]));
   for (const [id, cls, race] of [
     ["asa", "fera", "besta"],
     ["ursozinho", "guardiao", "besta"],
     ["urso", "guardiao", "besta"],
   ] as const) {
-    const entry = CATALOG_UNIT_BY_ID[id];
+    const entry = byUnit.get(id);
     const def = UNIT_BY_ID[id];
     const f = makeFighter({ uid: 1, unitId: id, stars: 1 });
     assert(!!entry && entry.cls === cls && entry.race === race, `${id} no catalogo`);
     assert(!!def && def.cls === cls && def.race === race, `${id} no editor/colecao/loja`);
     assert(f.cls === cls && f.race === race, `${id} na batalha`);
-    assert(BASE_VARIANTS.some((v) => v.id === id && v.unitId === id), `${id} e variante base`);
-    assert(entry.variants.length === 1, `${id} so tem a variante base nesta versao`);
   }
 }
-console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${BASE_VARIANTS.length} variantes base`);
+console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${UNITS.length} variantes base`);

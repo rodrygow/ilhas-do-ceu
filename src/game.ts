@@ -55,6 +55,9 @@ export const SHOP_CARD_COST = 3;
 export const UPGRADE_BASE_COST: Record<number, number> = { 2: 4, 3: 6, 4: 8, 5: 10 };
 // Carta especial de fusão: não está no catálogo e só existe na mão.
 export const PORTAL_ID = "portal";
+// Teto de ouro por rodada para os robôs a partir da rodada 10.
+export const BOT_GOLD_CAP = 9;
+export const BOT_GOLD_CAP_FROM_ROUND = 10;
 
 // Ouro ao vender uma carta: ★ = 1, ★★ = 3, ★★★ = 9.
 export function sellGoldFor(stars: number): number {
@@ -742,7 +745,8 @@ export function botTeamFor(
   // com desconto. O robô decide de forma simples se sobe a loja ou compra.
   let level = Math.max(1, Math.min(5, econ?.level ?? 1));
   let discount = Math.max(0, econ?.discount ?? 0);
-  let budget = goldForRound(round);
+  // A partir da rodada 10 o ouro da rodada já é 10; o robô fica limitado a 9.
+  let budget = round >= BOT_GOLD_CAP_FROM_ROUND ? BOT_GOLD_CAP : goldForRound(round);
   let upgraded = false;
   if (level < 5) {
     const cost = upgradeCostFor(level, discount);

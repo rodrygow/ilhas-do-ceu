@@ -1130,6 +1130,8 @@ var REFRESH_COST = 1;
 var SHOP_CARD_COST = 3;
 var UPGRADE_BASE_COST = { 2: 4, 3: 6, 4: 8, 5: 10 };
 var PORTAL_ID = "portal";
+var BOT_GOLD_CAP = 9;
+var BOT_GOLD_CAP_FROM_ROUND = 10;
 function sellGoldFor(stars) {
   return stars >= 3 ? 9 : stars === 2 ? 3 : SELL_GOLD;
 }
@@ -1733,7 +1735,7 @@ function botDeckFor(rules, fav, rand) {
 function botTeamFor(round, fav, base, rand, nextUid, rules, deck, econ) {
   let level = Math.max(1, Math.min(5, econ?.level ?? 1));
   let discount = Math.max(0, econ?.discount ?? 0);
-  let budget = goldForRound(round);
+  let budget = round >= BOT_GOLD_CAP_FROM_ROUND ? BOT_GOLD_CAP : goldForRound(round);
   let upgraded = false;
   if (level < 5) {
     const cost = upgradeCostFor(level, discount);

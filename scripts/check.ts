@@ -1798,6 +1798,23 @@ console.log("v1.3.8 ok: cura no maior HP faltando, palavras-chave e artes sem ID
   assert(botEcon2.level >= 2 && botEcon2.discount === 0, "robo sobe a loja manualmente quando vale a pena");
   assert(bt2.length >= 1, "robo ainda compra cartas depois de subir a loja");
 
+  // Teto de ouro dos robos: rodada 9 gasta 10 (upgrade 7 + carta 3);
+  // rodada 10 fica limitado a 9 e nao consegue pagar upgrade 7 + carta 3.
+  // Nivel 3 -> 4 custa 8, com desconto 1 custa 7.
+  const copiesIn = (t: UnitInst[]): number => t.reduce((n, u) => n + 3 ** (u.stars - 1), 0);
+  const botEcon9 = { level: 3, discount: 1 };
+  let botUid9 = 1;
+  const bt9 = botTeamFor(9, undefined, [], () => 0, () => botUid9++, undefined, starterDeck(), botEcon9);
+  assert(botEcon9.level === 4 && botEcon9.discount === 0 && copiesIn(bt9) === 1, "robo na rodada 9 gasta 10 de ouro (upgrade 7 + 1 carta)");
+  const botEcon10 = { level: 3, discount: 1 };
+  let botUid10 = 1;
+  const bt10 = botTeamFor(10, undefined, [], () => 0, () => botUid10++, undefined, starterDeck(), botEcon10);
+  assert(
+    botEcon10.level === 3 && botEcon10.discount === 2 && copiesIn(bt10) === 3,
+    "robo na rodada 10 gasta no maximo 9 de ouro (3 cartas, sem upgrade de 7)",
+  );
+  assert(goldForRound(10) === 10, "jogador continua com 10 de ouro na rodada 10");
+
   // Ghost antigo nao passa do teto da economia nova nas rodadas iniciais.
   const oldGhost = sanitizeTeam([
     { unitId: "muralha", stars: 3 },

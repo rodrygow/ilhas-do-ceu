@@ -710,7 +710,7 @@ header {
 /* ---------- mão, campo, itens, classes e sinergias ---------- */
 .hand-row {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -1648,4 +1648,16 @@ button.item-card {
   cursor: pointer;
   font: inherit;
   text-align: left;
+}
+
+/* v1.3.5: Portal e escolha do Portal */
+.portal-card {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 2px rgba(87, 214, 196, 0.2);
+}
+.pick-card {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: center;
 }

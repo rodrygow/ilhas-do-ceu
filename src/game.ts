@@ -42,10 +42,17 @@ export interface RoundOutcome {
 
 const START_HEARTS = 25;
 export const FIELD_SIZE = 6;
-export const HAND_SIZE = 6;
+export const HAND_SIZE = 7;
 export const SHOP_SIZE = 5;
 export const SELL_GOLD = 1;
 export const REFRESH_COST = 1;
+// Carta especial de fusão: não está no catálogo e só existe na mão.
+export const PORTAL_ID = "portal";
+
+// Ouro ao vender uma carta: ★ = 1, ★★ = 3, ★★★ = 9.
+export function sellGoldFor(stars: number): number {
+  return stars >= 3 ? 9 : stars === 2 ? 3 : SELL_GOLD;
+}
 
 // Ouro por rodada: rodada 1 = 5 🪙, depois sobe 1 por rodada até 12.
 export function goldForRound(round: number): number {
@@ -101,6 +108,8 @@ export class Match {
   deck: string[] | null; // deck do jogador (fonte da loja); null = todas as cartas liberadas
   refreshesThisRound = 0; // atualizações feitas nesta rodada (ver maxRefreshesFor)
   levelDraft: ItemId[] | null = null; // escolha de item pendente ao subir o nível da loja
+  portalPending = 0; // Portais esperando espaço na mão
+  portalOffer: { uid: number; choices: string[] } | null = null; // escolha do Portal aberta
 
   constructor(
     seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -235,6 +244,8 @@ export class Match {
     } else {
       this.levelDraft = null;
     }
+    this.portalOffer = null;
+    this.flushPortals();
     for (const p of this.players) {
       if (!p.human && p.alive) p.field = this.botTeam(p.favClass, p.field);
     }
@@ -254,15 +265,21 @@ export class Match {
     return [...this.human.field, ...this.hand].filter((u) => u.unitId === unitId && u.stars === stars).length;
   }
 
-  // Comprar manda a carta para a mão. Só cabe se a mão tiver espaço
-  // (ou se a compra completa um trio e libera espaço na fusão).
+  // Comprar manda a carta para a mão. Com a mão cheia, só cabe se a compra
+  // completa uma fusão imediata (★ -> ★★ ou ★★ -> ★★★, mão + campo).
+  private wouldFuseOnBuy(unitId: string): boolean {
+    const copies1 = this.copiesOf(unitId, 1) + 1;
+    if (copies1 >= 3) return true;
+    return this.copiesOf(unitId, 2) + Math.floor(copies1 / 3) >= 3;
+  }
+
   canBuy(index: number): boolean {
     const id = this.shop[index];
     if (!id) return false;
     const def = UNIT_BY_ID[id];
     if (def.cost > this.gold) return false;
     if (this.hand.length < HAND_SIZE) return true;
-    return this.copiesOf(id, 1) >= 2;
+    return this.wouldFuseOnBuy(id);
   }
 
   buy(index: number): boolean {
@@ -274,6 +291,19 @@ export class Match {
     this.hand.push({ uid: this.nextUid++, unitId: id, stars: 1 });
     this.mergeHuman();
     return true;
+  }
+
+  // Portal pendente entra na mão assim que houver espaço. Nunca é perdido.
+  flushPortals(): void {
+    while (this.portalPending > 0 && this.hand.length < HAND_SIZE) {
+      this.portalPending--;
+      this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
+    }
+  }
+
+  private grantPortal(): void {
+    if (this.hand.length < HAND_SIZE) this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
+    else this.portalPending++;
   }
 
   // Junta 3 cópias iguais (mão + campo). A unidade mantida prefere estar no campo.
@@ -306,27 +336,90 @@ export class Match {
         this.human.field = this.human.field.filter((_, i) => !rmField.has(i));
         this.hand = this.hand.filter((_, i) => !rmHand.has(i));
         keep.inst.stars = (keep.inst.stars + 1) as 2 | 3;
-        this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
+        // Fusão para ★★ dá um Portal no lugar do item; para ★★★ dá o item normal.
+        if (keep.inst.stars === 2) this.grantPortal();
+        else this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
         changed = true;
         break;
       }
     }
+    this.flushPortals();
   }
 
-  // Vender qualquer carta (mão ou campo) dá 1 🪙.
+  // Vender carta da mão ou do campo: ★ = 1, ★★ = 3, ★★★ = 9. Portal não vende.
   sell(where: "hand" | "field", index: number): boolean {
     const arr = where === "hand" ? this.hand : this.human.field;
     const inst = arr[index];
-    if (!inst) return false;
+    if (!inst || inst.unitId === PORTAL_ID) return false;
     arr.splice(index, 1);
-    this.gold += SELL_GOLD;
+    this.gold += sellGoldFor(inst.stars);
+    this.flushPortals();
     return true;
+  }
+
+  // Abre a escolha do Portal: 1 entre 3 cartas elegíveis da partida.
+  openPortal(handIndex: number): boolean {
+    if (this.portalOffer) return false;
+    const inst = this.hand[handIndex];
+    if (!inst || inst.unitId !== PORTAL_ID) return false;
+    const choices = this.rollPortalChoices();
+    if (choices.length === 0) return false;
+    this.portalOffer = { uid: inst.uid, choices };
+    return true;
+  }
+
+  private rollPortalChoices(): string[] {
+    const level = shopLevel(this.round);
+    const weights = SHOP_WEIGHTS[level] ?? [1];
+    const pool = this.shopPool().filter((u) => u.cost <= level);
+    const choices: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      const avail = pool.filter((u) => !choices.includes(u.id));
+      if (avail.length === 0) break;
+      let roll = this.rand();
+      let cost = weights.length;
+      for (let k = 0; k < weights.length; k++) {
+        if (roll < weights[k]) {
+          cost = k + 1;
+          break;
+        }
+        roll -= weights[k];
+      }
+      let cands = avail.filter((u) => u.cost === cost);
+      for (let c = cost - 1; c >= 1 && cands.length === 0; c--) {
+        cands = avail.filter((u) => u.cost === c);
+      }
+      if (cands.length === 0) cands = avail;
+      choices.push(cands[Math.floor(this.rand() * cands.length)].id);
+    }
+    return choices;
+  }
+
+  // Escolher a carta: o Portal é consumido; a carta entra na mão e funde na hora.
+  choosePortal(cardId: string): boolean {
+    if (!this.portalOffer || !this.portalOffer.choices.includes(cardId) || !UNIT_BY_ID[cardId]) return false;
+    const uid = this.portalOffer.uid;
+    const idx = this.hand.findIndex((u) => u.uid === uid && u.unitId === PORTAL_ID);
+    if (idx < 0) {
+      this.portalOffer = null;
+      return false;
+    }
+    this.portalOffer = null;
+    this.hand.splice(idx, 1);
+    this.hand.push({ uid: this.nextUid++, unitId: cardId, stars: 1 });
+    this.mergeHuman();
+    return true;
+  }
+
+  // Fechar a escolha não consome o Portal.
+  cancelPortal(): void {
+    this.portalOffer = null;
   }
 
   // Arrastar da mão para um espaço do campo. Com campo cheio, troca com a carta do espaço.
   moveHandToField(handIdx: number, slot: number): boolean {
     const inst = this.hand[handIdx];
-    if (!inst) return false;
+    if (!inst || inst.unitId === PORTAL_ID) return false;
     if (this.human.field.length >= FIELD_SIZE) {
       const other = this.human.field[slot];
       if (!other) return false;
@@ -337,6 +430,7 @@ export class Match {
     this.hand.splice(handIdx, 1);
     const at = Math.max(0, Math.min(slot, this.human.field.length));
     this.human.field.splice(at, 0, inst);
+    this.flushPortals();
     return true;
   }
 

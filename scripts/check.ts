@@ -22,7 +22,7 @@ import {
   type RaceId,
   type UnitInst,
 } from "../src/core";
-import { FIELD_SIZE, HAND_SIZE, Match, REFRESH_COST, SELL_GOLD, SHOP_WEIGHTS } from "../src/game";
+import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_WEIGHTS, sellGoldFor } from "../src/game";
 import {
   GROUP_ROUNDS,
   GROUP_SIZE,
@@ -201,11 +201,25 @@ m.gold = 20;
 m.shop = ["faisca", "faisca", "faisca", "lobo", "lobo"];
 assert(m.buy(0) && m.hand.length === 1 && m.human.field.length === 0, "compra vai para a mao");
 assert(m.buy(1) && m.hand.length === 2, "segunda compra na mao");
-assert(m.buy(2) && m.hand.length === 1 && m.hand[0].stars === 2, "terceira copia funde na mao");
-assert(m.items.length === 1 && m.items[0] === "mascara", "ladina evoluida cria mascara");
+assert(m.buy(2) && m.hand.length === 2 && m.hand[0].stars === 2, "terceira copia funde na mao");
+assert(
+  m.hand.some((u) => u.unitId === PORTAL_ID) && m.items.length === 0,
+  "fusao para 2 estrelas cria Portal no lugar do item",
+);
 
 const goldBefore = m.gold;
-assert(m.sell("hand", 0) && m.gold === goldBefore + SELL_GOLD && SELL_GOLD === 1, "vender carta da 1 de ouro");
+const pIdx = m.hand.findIndex((u) => u.unitId === PORTAL_ID);
+assert(pIdx >= 0 && m.openPortal(pIdx), "portal abre escolha");
+assert(!m.sell("hand", pIdx), "portal nao vende");
+const pPick = m.portalOffer!.choices[0];
+assert(m.choosePortal(pPick), "escolhe carta do portal");
+const pCardIdx = m.hand.findIndex((u) => u.unitId === pPick);
+assert(
+  pCardIdx >= 0 && m.sell("hand", pCardIdx) && m.gold === goldBefore + SELL_GOLD && SELL_GOLD === 1,
+  "vender carta da 1 de ouro",
+);
+const fIdx = m.hand.findIndex((u) => u.unitId === "faisca" && u.stars === 2);
+assert(fIdx >= 0 && m.sell("hand", fIdx) && m.gold === goldBefore + 4, "vender carta de 2 estrelas da 3 de ouro");
 
 m.gold = 20;
 m.shop = ["lobo", "broto", "pedrinha", null, null];
@@ -306,10 +320,24 @@ const places: number[] = [];
 const rounds: number[] = [];
 const TOTAL = 300;
 const power = (u: UnitInst): number => {
+  if (u.unitId === PORTAL_ID) return -1;
   const s = statsFor(UNIT_BY_ID[u.unitId], u.stars);
   let bonus = 0;
   for (const id of u.items ?? []) bonus += (ITEM_BY_ID[id].atk ?? 0) + (ITEM_BY_ID[id].hp ?? 0);
   return s.atk + s.hp + bonus;
+};
+// Usa todos os Portais da mão, escolhendo a primeira carta da oferta.
+const usePortals = (g: Match): void => {
+  for (let guard = 0; guard < 30; guard++) {
+    const pi = g.hand.findIndex((u) => u.unitId === PORTAL_ID);
+    if (pi < 0) break;
+    if (!g.portalOffer && !g.openPortal(pi)) break;
+    const pick = g.portalOffer?.choices[0];
+    if (!pick || !g.choosePortal(pick)) {
+      g.cancelPortal();
+      break;
+    }
+  }
 };
 for (let n = 0; n < TOTAL; n++) {
   const g = new Match(1000 + n);
@@ -325,15 +353,18 @@ for (let n = 0; n < TOTAL; n++) {
         .sort((x, y) => y.cost - x.cost);
       if (opts.length > 0) bought = g.buy(opts[0].i);
     }
+    usePortals(g);
     // põe na mão -> campo
-    while (g.human.field.length < FIELD_SIZE && g.hand.length > 0) {
-      g.moveHandToField(0, g.human.field.length);
+    while (g.human.field.length < FIELD_SIZE && g.hand.some((u) => u.unitId !== PORTAL_ID)) {
+      g.moveHandToField(g.hand.findIndex((u) => u.unitId !== PORTAL_ID), g.human.field.length);
     }
     // campo cheio: troca a pior do campo pela melhor da mão
-    if (g.human.field.length === FIELD_SIZE && g.hand.length > 0) {
-      for (let tries = 0; tries < 3 && g.hand.length > 0; tries++) {
-        let bi = 0;
-        for (let k = 1; k < g.hand.length; k++) if (power(g.hand[k]) > power(g.hand[bi])) bi = k;
+    if (g.human.field.length === FIELD_SIZE && g.hand.some((u) => u.unitId !== PORTAL_ID)) {
+      for (let tries = 0; tries < 3 && g.hand.some((u) => u.unitId !== PORTAL_ID); tries++) {
+        let bi = g.hand.findIndex((u) => u.unitId !== PORTAL_ID);
+        for (let k = 0; k < g.hand.length; k++) {
+          if (g.hand[k].unitId !== PORTAL_ID && power(g.hand[k]) > power(g.hand[bi])) bi = k;
+        }
         let wi = 0;
         for (let k = 1; k < g.human.field.length; k++) {
           if (power(g.human.field[k]) < power(g.human.field[wi])) wi = k;
@@ -342,7 +373,8 @@ for (let n = 0; n < TOTAL; n++) {
         g.moveHandToField(bi, wi);
       }
     }
-    if (g.hand.length >= HAND_SIZE) g.sell("hand", 0);
+    const sellIdx = g.hand.findIndex((u) => u.unitId !== PORTAL_ID);
+    if (g.hand.length >= HAND_SIZE && sellIdx >= 0) g.sell("hand", sellIdx);
     // equipa itens
     for (let k = g.items.length - 1; k >= 0; k--) {
       const id = g.items[k];
@@ -721,13 +753,16 @@ function autoPlay(g: Match): void {
       .sort((x, y) => y.cost - x.cost);
     if (opts.length > 0) bought = g.buy(opts[0].i);
   }
-  while (g.human.field.length < FIELD_SIZE && g.hand.length > 0) {
-    g.moveHandToField(0, g.human.field.length);
+  usePortals(g);
+  while (g.human.field.length < FIELD_SIZE && g.hand.some((u) => u.unitId !== PORTAL_ID)) {
+    g.moveHandToField(g.hand.findIndex((u) => u.unitId !== PORTAL_ID), g.human.field.length);
   }
-  if (g.human.field.length === FIELD_SIZE && g.hand.length > 0) {
-    for (let tries = 0; tries < 3 && g.hand.length > 0; tries++) {
-      let bi = 0;
-      for (let k = 1; k < g.hand.length; k++) if (power(g.hand[k]) > power(g.hand[bi])) bi = k;
+  if (g.human.field.length === FIELD_SIZE && g.hand.some((u) => u.unitId !== PORTAL_ID)) {
+    for (let tries = 0; tries < 3 && g.hand.some((u) => u.unitId !== PORTAL_ID); tries++) {
+      let bi = g.hand.findIndex((u) => u.unitId !== PORTAL_ID);
+      for (let k = 0; k < g.hand.length; k++) {
+        if (g.hand[k].unitId !== PORTAL_ID && power(g.hand[k]) > power(g.hand[bi])) bi = k;
+      }
       let wi = 0;
       for (let k = 1; k < g.human.field.length; k++) {
         if (power(g.human.field[k]) < power(g.human.field[wi])) wi = k;
@@ -736,7 +771,8 @@ function autoPlay(g: Match): void {
       g.moveHandToField(bi, wi);
     }
   }
-  if (g.hand.length >= HAND_SIZE) g.sell("hand", 0);
+  const sellIdx = g.hand.findIndex((u) => u.unitId !== PORTAL_ID);
+  if (g.hand.length >= HAND_SIZE && sellIdx >= 0) g.sell("hand", sellIdx);
   for (let k = g.items.length - 1; k >= 0; k--) {
     const id = g.items[k];
     const def = ITEM_BY_ID[id];
@@ -984,3 +1020,180 @@ console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");
   }
 }
 console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${UNITS.length} variantes base`);
+
+// 11) v1.3.5: mão de 7, compra com mão cheia, Portal e venda por estrelas
+{
+  assert(HAND_SIZE === 7, "mao tem 7 espacos");
+  const fillers = ["broto", "pedrinha", "asa", "musgo", "lobo", "tartaruga", "cabra"];
+
+  // Mão cheia + compra sem fusão: bloqueia sem descontar ouro e mantém o slot
+  const mFull = new Match(11);
+  mFull.startRound();
+  mFull.gold = 20;
+  mFull.hand = fillers.map((id, k) => ({ uid: 100 + k, unitId: id, stars: 1 as const }));
+  mFull.shop = ["urso", null, null, null, null];
+  assert(mFull.hand.length === HAND_SIZE && !mFull.canBuy(0), "mao cheia bloqueia compra sem fusao");
+  assert(
+    !mFull.buy(0) && mFull.gold === 20 && mFull.shop[0] === "urso" && mFull.hand.length === HAND_SIZE,
+    "compra bloqueada nao gasta ouro nem vende slot",
+  );
+
+  // Mão cheia + compra que completa 3x ★ -> ★★: permite, desconta 1 vez e cria Portal
+  const mFuse = new Match(12);
+  mFuse.startRound();
+  mFuse.gold = 20;
+  mFuse.hand = [
+    { uid: 1, unitId: "faisca", stars: 1 },
+    { uid: 2, unitId: "faisca", stars: 1 },
+    ...fillers.slice(0, 5).map((id, k) => ({ uid: 10 + k, unitId: id, stars: 1 as const })),
+  ];
+  mFuse.shop = ["faisca", null, null, null, null];
+  assert(mFuse.canBuy(0) && mFuse.buy(0), "mao cheia permite compra que funde");
+  assert(mFuse.gold === 19 && mFuse.shop[0] === null, "ouro descontado uma vez e slot vendido");
+  assert(mFuse.hand.some((u) => u.unitId === "faisca" && u.stars === 2), "trio funde para 2 estrelas");
+  assert(mFuse.items.length === 0, "fusao para 2 estrelas nao da item");
+  assert(mFuse.hand.filter((u) => u.unitId === PORTAL_ID).length === 1, "fusao para 2 estrelas cria Portal na mao");
+  assert(mFuse.hand.length <= HAND_SIZE, "mao respeita o limite de 7 depois da fusao");
+
+  // Mão cheia: compra que dispara ★ -> ★★ -> ★★★ ainda é permitida
+  const mChain = new Match(13);
+  mChain.startRound();
+  mChain.gold = 20;
+  mChain.hand = fillers.map((id, k) => ({ uid: 200 + k, unitId: id, stars: 1 as const }));
+  mChain.human.field = [
+    { uid: 301, unitId: "faisca", stars: 1 },
+    { uid: 302, unitId: "faisca", stars: 1 },
+    { uid: 303, unitId: "faisca", stars: 2 },
+    { uid: 304, unitId: "faisca", stars: 2 },
+  ];
+  mChain.shop = ["faisca", null, null, null, null];
+  assert(mChain.canBuy(0) && mChain.buy(0), "mao cheia permite compra que funde ate 3 estrelas");
+  assert(mChain.gold === 19 && mChain.human.field.some((u) => u.unitId === "faisca" && u.stars === 3), "cadeia cria 3 estrelas");
+  assert(mChain.items.length === 1, "fusao para 3 estrelas da item");
+  assert(mChain.portalPending === 1, "portal fica pendente quando a mao segue cheia");
+
+  // Portal pendente com mão cheia: entra assim que libera espaço
+  const mPend = new Match(14);
+  mPend.startRound();
+  mPend.gold = 20;
+  mPend.hand = fillers.map((id, k) => ({ uid: 400 + k, unitId: id, stars: 1 as const }));
+  mPend.human.field = [
+    { uid: 451, unitId: "faisca", stars: 1 },
+    { uid: 452, unitId: "faisca", stars: 1 },
+  ];
+  mPend.shop = ["faisca", null, null, null, null];
+  assert(mPend.canBuy(0) && mPend.buy(0), "compra com fusao no campo e mao cheia");
+  assert(mPend.gold === 19 && mPend.shop[0] === null, "compra do portal pendente desconta uma vez");
+  assert(
+    mPend.portalPending === 1 && !mPend.hand.some((u) => u.unitId === PORTAL_ID),
+    "portal pendente nao entra com a mao cheia",
+  );
+  assert(mPend.sell("hand", 0), "venda libera espaco");
+  assert(mPend.portalPending === 0 && mPend.hand.some((u) => u.unitId === PORTAL_ID), "portal pendente entra ao liberar espaco");
+
+  // Portal: abre 1 entre 3 distintas elegíveis; fechar não consome; escolher consome e entra na mão
+  const mPortal = new Match(15);
+  mPortal.startRound();
+  mPortal.gold = 20;
+  mPortal.hand = [{ uid: 50, unitId: PORTAL_ID, stars: 1 }];
+  assert(!mPortal.sell("hand", 0), "portal nao vende");
+  assert(mPortal.openPortal(0), "portal abre escolha");
+  const offer = mPortal.portalOffer!;
+  assert(offer.choices.length === 3 && new Set(offer.choices).size === 3, "portal oferece 3 cartas distintas");
+  const poolIds = new Set(mPortal.shopPool().map((u) => u.id));
+  for (const cid of offer.choices) {
+    const def = UNIT_BY_ID[cid];
+    assert(!!def && poolIds.has(cid) && def.cost <= mPortal.shopLevel(), "carta do portal e elegivel pela partida");
+  }
+  mPortal.cancelPortal();
+  assert(
+    mPortal.portalOffer === null && mPortal.hand.length === 1 && mPortal.hand[0].unitId === PORTAL_ID,
+    "fechar escolha nao consome o portal",
+  );
+  assert(mPortal.openPortal(0), "portal reabre depois de fechar");
+  const picked = mPortal.portalOffer!.choices[0];
+  assert(mPortal.choosePortal(picked), "escolhe carta do portal");
+  assert(
+    mPortal.portalOffer === null && !mPortal.hand.some((u) => u.uid === 50),
+    "portal e consumido ao usar",
+  );
+  assert(mPortal.hand.some((u) => u.unitId === picked && u.stars === 1), "carta escolhida entra na mao");
+
+  // Portal: carta escolhida funde na hora se completar trio
+  const mPortalFuse = new Match(16);
+  mPortalFuse.startRound();
+  mPortalFuse.gold = 20;
+  mPortalFuse.hand = [{ uid: 60, unitId: PORTAL_ID, stars: 1 }];
+  assert(mPortalFuse.openPortal(0), "abre portal para fusao");
+  const pfPick = mPortalFuse.portalOffer!.choices[0];
+  mPortalFuse.hand.push(
+    { uid: 61, unitId: pfPick, stars: 1 },
+    { uid: 62, unitId: pfPick, stars: 1 },
+  );
+  assert(mPortalFuse.choosePortal(pfPick), "escolhe carta que completa trio");
+  assert(
+    mPortalFuse.hand.some((u) => u.unitId === pfPick && u.stars === 2),
+    "carta escolhida funde na hora se completa trio",
+  );
+  assert(!mPortalFuse.hand.some((u) => u.uid === 60), "portal usado foi consumido");
+  assert(mPortalFuse.hand.some((u) => u.unitId === PORTAL_ID), "fusao imediata gera novo portal");
+
+  // Fusão para ★★★ continua dando item
+  const mTriple = new Match(17);
+  mTriple.startRound();
+  mTriple.hand = [
+    { uid: 71, unitId: "faisca", stars: 2 },
+    { uid: 72, unitId: "faisca", stars: 2 },
+  ];
+  mTriple.human.field = [{ uid: 73, unitId: "faisca", stars: 2 }];
+  mTriple.mergeHuman();
+  assert(mTriple.items.length === 1, "fusao para 3 estrelas da item");
+  assert(!mTriple.hand.some((u) => u.unitId === PORTAL_ID), "fusao para 3 estrelas nao cria portal");
+  assert([...mTriple.hand, ...mTriple.human.field].some((u) => u.unitId === "faisca" && u.stars === 3), "vira 3 estrelas");
+
+  // Venda: ★ = 1, ★★ = 3, ★★★ = 9 (mão e campo)
+  assert(sellGoldFor(1) === 1 && sellGoldFor(2) === 3 && sellGoldFor(3) === 9, "valores de venda 1/3/9");
+  const mSell = new Match(18);
+  mSell.startRound();
+  mSell.gold = 10;
+  mSell.hand = [
+    { uid: 81, unitId: "asa", stars: 1 },
+    { uid: 82, unitId: "asa", stars: 2 },
+    { uid: 83, unitId: "asa", stars: 3 },
+  ];
+  assert(mSell.sell("hand", 0) && mSell.gold === 11, "vender 1 estrela da 1 de ouro");
+  assert(mSell.sell("hand", 0) && mSell.gold === 14, "vender 2 estrelas da 3 de ouro");
+  assert(mSell.sell("hand", 0) && mSell.gold === 23, "vender 3 estrelas da 9 de ouro");
+  mSell.human.field = [{ uid: 84, unitId: "asa", stars: 2 }];
+  assert(mSell.sell("field", 0) && mSell.gold === 26, "vender 2 estrelas do campo da 3 de ouro");
+
+  // Save/restore: portal pendente e escolha aberta não se perdem; save antigo segue válido
+  const tP = new Tournament(2469, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  tP.startNextRound();
+  tP.match.gold = 20;
+  tP.match.hand = fillers.map((id, k) => ({ uid: 500 + k, unitId: id, stars: 1 as const }));
+  tP.match.human.field = [
+    { uid: 551, unitId: "faisca", stars: 1 },
+    { uid: 552, unitId: "faisca", stars: 1 },
+  ];
+  tP.match.shop = ["faisca", null, null, null, null];
+  assert(tP.match.buy(0) && tP.match.portalPending === 1, "portal pendente antes de salvar");
+  const stP = JSON.parse(JSON.stringify(saveTournamentState(tP)));
+  const trP = restoreTournamentState(stP)!;
+  assert(trP.match.portalPending === 1 && !trP.match.hand.some((u) => u.unitId === PORTAL_ID), "save guarda portal pendente");
+  assert(
+    trP.match.sell("hand", 0) && trP.match.portalPending === 0 && trP.match.hand.some((u) => u.unitId === PORTAL_ID),
+    "portal pendente restaurado entra ao liberar espaco",
+  );
+
+  const tO = new Tournament(2470, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  tO.startNextRound();
+  tO.match.hand = [{ uid: 600, unitId: PORTAL_ID, stars: 1 }];
+  assert(tO.match.openPortal(0), "abre portal antes de salvar");
+  const trO = restoreTournamentState(JSON.parse(JSON.stringify(saveTournamentState(tO))))!;
+  assert(
+    !!trO && trO.match.portalOffer?.choices.length === 3 && trO.match.hand.some((u) => u.unitId === PORTAL_ID),
+    "save guarda a escolha aberta do portal",
+  );
+}
+console.log("v1.3.5 ok: mao de 7, compra com fusao, portal e venda 1/3/9");

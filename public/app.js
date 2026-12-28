@@ -918,10 +918,14 @@ function simulate(teamA, teamB, seed, round) {
 // src/game.ts
 var START_HEARTS = 25;
 var FIELD_SIZE = 6;
-var HAND_SIZE = 6;
+var HAND_SIZE = 7;
 var SHOP_SIZE = 5;
 var SELL_GOLD = 1;
 var REFRESH_COST = 1;
+var PORTAL_ID = "portal";
+function sellGoldFor(stars) {
+  return stars >= 3 ? 9 : stars === 2 ? 3 : SELL_GOLD;
+}
 function goldForRound(round) {
   if (round <= 1)
     return 5;
@@ -969,6 +973,8 @@ class Match {
   deck;
   refreshesThisRound = 0;
   levelDraft = null;
+  portalPending = 0;
+  portalOffer = null;
   constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
@@ -1079,6 +1085,8 @@ class Match {
     } else {
       this.levelDraft = null;
     }
+    this.portalOffer = null;
+    this.flushPortals();
     for (const p of this.players) {
       if (!p.human && p.alive)
         p.field = this.botTeam(p.favClass, p.field);
@@ -1096,6 +1104,12 @@ class Match {
   copiesOf(unitId, stars) {
     return [...this.human.field, ...this.hand].filter((u) => u.unitId === unitId && u.stars === stars).length;
   }
+  wouldFuseOnBuy(unitId) {
+    const copies1 = this.copiesOf(unitId, 1) + 1;
+    if (copies1 >= 3)
+      return true;
+    return this.copiesOf(unitId, 2) + Math.floor(copies1 / 3) >= 3;
+  }
   canBuy(index) {
     const id = this.shop[index];
     if (!id)
@@ -1105,7 +1119,7 @@ class Match {
       return false;
     if (this.hand.length < HAND_SIZE)
       return true;
-    return this.copiesOf(id, 1) >= 2;
+    return this.wouldFuseOnBuy(id);
   }
   buy(index) {
     if (!this.canBuy(index))
@@ -1117,6 +1131,18 @@ class Match {
     this.hand.push({ uid: this.nextUid++, unitId: id, stars: 1 });
     this.mergeHuman();
     return true;
+  }
+  flushPortals() {
+    while (this.portalPending > 0 && this.hand.length < HAND_SIZE) {
+      this.portalPending--;
+      this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
+    }
+  }
+  grantPortal() {
+    if (this.hand.length < HAND_SIZE)
+      this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
+    else
+      this.portalPending++;
   }
   mergeHuman() {
     let changed = true;
@@ -1146,24 +1172,87 @@ class Match {
         this.human.field = this.human.field.filter((_, i) => !rmField.has(i));
         this.hand = this.hand.filter((_, i) => !rmHand.has(i));
         keep.inst.stars = keep.inst.stars + 1;
-        this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
+        if (keep.inst.stars === 2)
+          this.grantPortal();
+        else
+          this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
         changed = true;
         break;
       }
     }
+    this.flushPortals();
   }
   sell(where, index) {
     const arr = where === "hand" ? this.hand : this.human.field;
     const inst = arr[index];
-    if (!inst)
+    if (!inst || inst.unitId === PORTAL_ID)
       return false;
     arr.splice(index, 1);
-    this.gold += SELL_GOLD;
+    this.gold += sellGoldFor(inst.stars);
+    this.flushPortals();
     return true;
+  }
+  openPortal(handIndex) {
+    if (this.portalOffer)
+      return false;
+    const inst = this.hand[handIndex];
+    if (!inst || inst.unitId !== PORTAL_ID)
+      return false;
+    const choices = this.rollPortalChoices();
+    if (choices.length === 0)
+      return false;
+    this.portalOffer = { uid: inst.uid, choices };
+    return true;
+  }
+  rollPortalChoices() {
+    const level = shopLevel(this.round);
+    const weights = SHOP_WEIGHTS[level] ?? [1];
+    const pool = this.shopPool().filter((u) => u.cost <= level);
+    const choices = [];
+    for (let n = 0;n < 3; n++) {
+      const avail = pool.filter((u) => !choices.includes(u.id));
+      if (avail.length === 0)
+        break;
+      let roll = this.rand();
+      let cost = weights.length;
+      for (let k = 0;k < weights.length; k++) {
+        if (roll < weights[k]) {
+          cost = k + 1;
+          break;
+        }
+        roll -= weights[k];
+      }
+      let cands = avail.filter((u) => u.cost === cost);
+      for (let c = cost - 1;c >= 1 && cands.length === 0; c--) {
+        cands = avail.filter((u) => u.cost === c);
+      }
+      if (cands.length === 0)
+        cands = avail;
+      choices.push(cands[Math.floor(this.rand() * cands.length)].id);
+    }
+    return choices;
+  }
+  choosePortal(cardId) {
+    if (!this.portalOffer || !this.portalOffer.choices.includes(cardId) || !UNIT_BY_ID[cardId])
+      return false;
+    const uid = this.portalOffer.uid;
+    const idx = this.hand.findIndex((u) => u.uid === uid && u.unitId === PORTAL_ID);
+    if (idx < 0) {
+      this.portalOffer = null;
+      return false;
+    }
+    this.portalOffer = null;
+    this.hand.splice(idx, 1);
+    this.hand.push({ uid: this.nextUid++, unitId: cardId, stars: 1 });
+    this.mergeHuman();
+    return true;
+  }
+  cancelPortal() {
+    this.portalOffer = null;
   }
   moveHandToField(handIdx, slot) {
     const inst = this.hand[handIdx];
-    if (!inst)
+    if (!inst || inst.unitId === PORTAL_ID)
       return false;
     if (this.human.field.length >= FIELD_SIZE) {
       const other = this.human.field[slot];
@@ -1176,6 +1265,7 @@ class Match {
     this.hand.splice(handIdx, 1);
     const at = Math.max(0, Math.min(slot, this.human.field.length));
     this.human.field.splice(at, 0, inst);
+    this.flushPortals();
     return true;
   }
   moveFieldToSlot(from, slot) {
@@ -1903,7 +1993,9 @@ function saveTournamentState(t) {
       nextUid: t.match.nextUid,
       deck: t.match.deck ? [...t.match.deck] : null,
       refreshes: t.match.refreshesThisRound,
-      levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null
+      levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
+      portalPending: t.match.portalPending,
+      portalOffer: t.match.portalOffer ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] } : null
     },
     entrants: t.entrants.map((e) => ({
       id: e.id,
@@ -1946,7 +2038,7 @@ function intIn(v, min, max) {
     return null;
   return n;
 }
-function parseUnits(raw, max) {
+function parseUnits(raw, max, allowPortal = false) {
   if (!Array.isArray(raw) || raw.length > max)
     return null;
   const out = [];
@@ -1954,9 +2046,12 @@ function parseUnits(raw, max) {
     if (!isObj(r))
       return null;
     const uid = intIn(r.uid, 1, 1e9);
-    const unitId = typeof r.unitId === "string" && UNIT_BY_ID[r.unitId] ? r.unitId : null;
+    const isPortal = r.unitId === PORTAL_ID;
+    const unitId = typeof r.unitId === "string" && (UNIT_BY_ID[r.unitId] || allowPortal && isPortal) ? r.unitId : null;
     const stars = intIn(r.stars, 1, 3);
     if (uid === null || !unitId || stars === null)
+      return null;
+    if (isPortal && (!allowPortal || stars !== 1))
       return null;
     const inst = { uid, unitId, stars };
     if (Array.isArray(r.items) && r.items.length > 0) {
@@ -1991,7 +2086,7 @@ function restoreTournamentState(raw) {
     const id = m.shop[i];
     shop.push(typeof id === "string" && UNIT_BY_ID[id] ? id : null);
   }
-  const hand = parseUnits(m.hand, 6);
+  const hand = parseUnits(m.hand, HAND_SIZE, true);
   const field = parseUnits(m.field, 6);
   if (!hand || !field)
     return null;
@@ -2110,6 +2205,20 @@ function restoreTournamentState(raw) {
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
   t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
+  t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
+  t.match.portalOffer = null;
+  if (isObj(m.portalOffer)) {
+    const uid = intIn(m.portalOffer.uid, 1, 1e9);
+    const rawChoices = Array.isArray(m.portalOffer.choices) ? m.portalOffer.choices : [];
+    const choices = [];
+    for (const x of rawChoices.slice(0, 3)) {
+      if (typeof x === "string" && UNIT_BY_ID[x] && !choices.includes(x))
+        choices.push(x);
+    }
+    const portalInHand = t.match.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID);
+    if (uid !== null && portalInHand && choices.length > 0)
+      t.match.portalOffer = { uid, choices };
+  }
   t.match.levelDraft = null;
   if (Array.isArray(m.levelDraft)) {
     const draft = [];
@@ -2129,13 +2238,18 @@ function restoreTournamentState(raw) {
       maxUid = Math.max(maxUid, u.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
+  t.match.flushPortals();
+  for (const u of t.match.hand)
+    maxUid = Math.max(maxUid, u.uid);
+  t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
+  t.nextUid = Math.max(t.nextUid, maxUid + 1);
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
   t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);
   return t;
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.4";
+var APP_VERSION = "1.3.5";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -2161,6 +2275,7 @@ var coinsGained = 0;
 var levelUp = null;
 var saveState = "idle";
 var homeMsg = "";
+var gameMsg = "";
 var collTab = "loja";
 var collMsg = "";
 var boosterReveal = null;
@@ -2536,6 +2651,7 @@ function play() {
   diary = [];
   battle = null;
   sel = null;
+  gameMsg = "";
   drag = null;
   xpGained = 0;
   coinsGained = 0;
@@ -2651,6 +2767,18 @@ function commit() {
   render();
   persistRun();
 }
+function tryBuy(i) {
+  if (match.buy(i)) {
+    gameMsg = "";
+    sel = null;
+    commit();
+    return;
+  }
+  const id = match.shop[i];
+  const full = !!id && match.hand.length >= HAND_SIZE && match.gold >= UNIT_BY_ID[id].cost;
+  gameMsg = full ? "Mão cheia — venda ou posicione uma carta" : "";
+  render();
+}
 async function backToHome() {
   if (!account || busy)
     return;
@@ -2709,6 +2837,7 @@ function continueTournament() {
   diary = t.resolved ? [...t.resolved.notes].reverse().slice(0, 16) : [];
   battle = null;
   sel = null;
+  gameMsg = "";
   drag = null;
   xpGained = 0;
   coinsGained = 0;
@@ -2856,7 +2985,7 @@ function shopCardHtml(i) {
   if (!id)
     return `<div class="card empty"><span class="empty-txt">vendido</span></div>`;
   const def = UNIT_BY_ID[id];
-  const can = match.canBuy(i);
+  const canAfford = match.gold >= def.cost;
   return `<div class="card draggable rar-${def.rarity}" draggable="true" data-drag="shop" data-i="${i}">
     ${artHtml(id, def.icon, def.art)}
     <div class="cname">${def.name}</div>
@@ -2864,7 +2993,7 @@ function shopCardHtml(i) {
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
-    <button class="btn buy" data-act="buy" data-i="${i}" ${can ? "" : "disabled"}>Comprar \uD83E\uDE99${def.cost}</button>
+    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar \uD83E\uDE99${def.cost}</button>
   </div>`;
 }
 function fieldHtml() {
@@ -2894,12 +3023,21 @@ function fieldHtml() {
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
         <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
       </div>
-      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender \uD83E\uDE99${SELL_GOLD}</button>
+      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender \uD83E\uDE99${sellGoldFor(inst.stars)}</button>
     </div>`);
   }
   return cards.join("");
 }
 function handCardHtml(inst, i) {
+  if (inst.unitId === PORTAL_ID) {
+    return `<div class="card onhand portal-card">
+      <div class="art"><span class="emoji">\uD83C\uDF00</span></div>
+      <div class="cname">Portal</div>
+      <div class="meta"><span class="lvl">Especial</span></div>
+      <div class="item-desc">Use para escolher 1 entre 3 cartas elegíveis da partida.</div>
+      <button class="btn tiny" data-act="use-portal" data-i="${i}">Usar Portal</button>
+    </div>`;
+  }
   const def = UNIT_BY_ID[inst.unitId];
   const f = makeFighter(inst);
   const selCls = sel?.kind === "hand" && sel.index === i ? " selected" : "";
@@ -2911,7 +3049,7 @@ function handCardHtml(inst, i) {
     ${keywordsHtml(f.keywords)}
     ${abilityHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
-    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender \uD83E\uDE99${SELL_GOLD}</button>
+    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender \uD83E\uDE99${sellGoldFor(inst.stars)}</button>
   </div>`;
 }
 function handHtml() {
@@ -2927,7 +3065,7 @@ function handHtml() {
 }
 function itemsHtml() {
   if (match.items.length === 0) {
-    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
+    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
   }
   return match.items.map((id, i) => {
     const it = ITEM_BY_ID[id];
@@ -2989,9 +3127,10 @@ function helperHtml() {
         <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
         <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
-        <li>3 cópias iguais viram uma unidade ★ e dão um item: \uD83C\uDFAD <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: \uD83C\uDFAD <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
-        <li>Venda qualquer carta por \uD83E\uDE99${SELL_GOLD}.</li>
+        <li>Venda cartas por \uD83E\uDE99${sellGoldFor(1)} (★), \uD83E\uDE99${sellGoldFor(2)} (★★) ou \uD83E\uDE99${sellGoldFor(3)} (★★★).</li>
         <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O <b>Mercenário</b> é neutro: não conta para sinergia.</li>
         <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
         <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “\uD83C\uDF10 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
@@ -3027,21 +3166,44 @@ function levelDraftHtml() {
     <div class="draft-row">${cards}</div>
   </div></div>`;
 }
+function portalOfferHtml() {
+  const offer = match.portalOffer;
+  if (!offer)
+    return "";
+  const cards = offer.choices.map((id) => {
+    const def = UNIT_BY_ID[id];
+    const f = makeFighter({ uid: 0, unitId: id, stars: 1 });
+    return `<button type="button" class="card pick-card rar-${def.rarity}" data-act="pick-portal-card" data-v="${id}">
+        ${artHtml(id, def.icon, def.art)}
+        <div class="cname">${def.name}</div>
+        <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
+        <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+        ${keywordsHtml(f.keywords)}
+      </button>`;
+  }).join("");
+  return `<div class="overlay"><div class="overlay-card level-draft">
+    <h1>\uD83C\uDF00 Portal</h1>
+    <p>Escolha 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio.</p>
+    <div class="draft-row">${cards}</div>
+    <div class="actions"><button class="btn" data-act="cancel-portal">Fechar sem usar</button></div>
+  </div></div>`;
+}
 function recruitHtml() {
   const limit = match.maxRefreshes();
   const canRefresh = match.canRefresh();
   const limitTxt = Number.isFinite(limit) ? ` (${match.refreshesThisRound}/${limit} nesta rodada)` : "";
   return `${headerHtml()}
-  ${match.levelDraft ? levelDraftHtml() : ""}
+  ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
         ${opponentBarHtml()}
-        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
+        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
         <div class="shop-x">
           <span class="pill pill-gold shop-gold">\uD83E\uDE99 <b>${match.gold}</b> ouro</span>
           <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${match.refreshCost()}.${limitTxt}">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}${limitTxt}</button>
         </div>
+        ${gameMsg ? `<div class="msg err">${esc(gameMsg)}</div>` : ""}
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
@@ -3055,7 +3217,7 @@ function recruitHtml() {
         </div>
       </section>
       <section class="panel">
-        <h2>Sua mão <small>6 espaços · arraste para o campo, ou toque na carta e depois no espaço</small></h2>
+        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">\uD83C\uDF00 Portal pendente (${match.portalPending}) — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
       </section>
       <section class="panel">
@@ -3597,6 +3759,8 @@ async function startFight() {
     return;
   if (match.levelDraft)
     return;
+  if (match.portalOffer)
+    return;
   const t = tour;
   const token = runToken;
   fighting = true;
@@ -3812,24 +3976,53 @@ document.addEventListener("click", (ev) => {
       enterTournament();
       break;
     case "buy":
-      match.buy(i);
+      tryBuy(i);
+      break;
+    case "use-portal":
+      if (match.openPortal(i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else
+        render();
+      break;
+    case "pick-portal-card":
+      if (match.choosePortal(el.dataset.v ?? "")) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else
+        render();
+      break;
+    case "cancel-portal":
+      match.cancelPortal();
+      gameMsg = "";
       sel = null;
       commit();
       break;
     case "sell-hand":
-      match.sell("hand", i);
-      sel = null;
-      commit();
+      if (match.sell("hand", i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else
+        render();
       break;
     case "sell-field":
-      match.sell("field", i);
-      sel = null;
-      commit();
+      if (match.sell("field", i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else
+        render();
       break;
     case "refresh":
-      match.refresh();
-      sel = null;
-      commit();
+      if (match.refresh()) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else
+        render();
       break;
     case "pick-level-item":
       if (match.chooseLevelItem(el.dataset.v ?? "")) {
@@ -4013,6 +4206,11 @@ document.addEventListener("drop", (ev) => {
     return;
   ev.preventDefault();
   const index = Number(zone.dataset.i);
+  if (zone.dataset.drop === "hand" && d.kind === "shop") {
+    clearDragMarks();
+    tryBuy(d.index);
+    return;
+  }
   if (zone.dataset.drop === "field") {
     if (d.kind === "hand")
       match.moveHandToField(d.index, index);
@@ -4023,8 +4221,6 @@ document.addEventListener("drop", (ev) => {
   } else if (zone.dataset.drop === "hand") {
     if (d.kind === "field")
       match.moveFieldToHand(d.index);
-    else if (d.kind === "shop")
-      match.buy(d.index);
   }
   sel = null;
   clearDragMarks();

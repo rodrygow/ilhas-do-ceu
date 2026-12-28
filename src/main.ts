@@ -26,7 +26,7 @@ import {
   type UnitInst,
 } from "./core";
 import { HEROES, UNITS, UNIT_BY_ID } from "./catalog";
-import { FIELD_SIZE, HAND_SIZE, Match, REFRESH_COST, SELL_GOLD, goldForRound, shopLevel } from "./game";
+import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, goldForRound, sellGoldFor, shopLevel } from "./game";
 import {
   AVATARS,
   BOOSTER_COST,
@@ -108,6 +108,7 @@ let coinsGained = 0;
 let levelUp: number | null = null;
 let saveState: "idle" | "saving" | "saved" | "error" = "idle";
 let homeMsg = "";
+let gameMsg = "";
 let collTab: "loja" | "deck" = "loja";
 let collMsg = "";
 let boosterReveal: { cards: string[]; isNew: boolean[]; fragmentsGained: number[] } | null = null;
@@ -524,6 +525,7 @@ function play(): void {
   diary = [];
   battle = null;
   sel = null;
+  gameMsg = "";
   drag = null;
   xpGained = 0;
   coinsGained = 0;
@@ -640,6 +642,20 @@ function commit(): void {
   void persistRun();
 }
 
+// Compra da loja: com mão cheia sem fusão, avisa e não gasta ouro.
+function tryBuy(i: number): void {
+  if (match.buy(i)) {
+    gameMsg = "";
+    sel = null;
+    commit();
+    return;
+  }
+  const id = match.shop[i];
+  const full = !!id && match.hand.length >= HAND_SIZE && match.gold >= UNIT_BY_ID[id].cost;
+  gameMsg = full ? "Mão cheia — venda ou posicione uma carta" : "";
+  render();
+}
+
 // Volta para o início a partir do recrutar: salva o torneio antes de sair.
 async function backToHome(): Promise<void> {
   if (!account || busy) return;
@@ -700,6 +716,7 @@ function continueTournament(): void {
   diary = t.resolved ? [...t.resolved.notes].reverse().slice(0, 16) : [];
   battle = null;
   sel = null;
+  gameMsg = "";
   drag = null;
   xpGained = 0;
   coinsGained = 0;
@@ -873,7 +890,7 @@ function shopCardHtml(i: number): string {
   const id = match.shop[i];
   if (!id) return `<div class="card empty"><span class="empty-txt">vendido</span></div>`;
   const def = UNIT_BY_ID[id];
-  const can = match.canBuy(i);
+  const canAfford = match.gold >= def.cost;
   return `<div class="card draggable rar-${def.rarity}" draggable="true" data-drag="shop" data-i="${i}">
     ${artHtml(id, def.icon, def.art)}
     <div class="cname">${def.name}</div>
@@ -881,7 +898,7 @@ function shopCardHtml(i: number): string {
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
-    <button class="btn buy" data-act="buy" data-i="${i}" ${can ? "" : "disabled"}>Comprar 🪙${def.cost}</button>
+    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar 🪙${def.cost}</button>
   </div>`;
 }
 
@@ -912,13 +929,22 @@ function fieldHtml(): string {
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
         <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
       </div>
-      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender 🪙${SELL_GOLD}</button>
+      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender 🪙${sellGoldFor(inst.stars)}</button>
     </div>`);
   }
   return cards.join("");
 }
 
 function handCardHtml(inst: UnitInst, i: number): string {
+  if (inst.unitId === PORTAL_ID) {
+    return `<div class="card onhand portal-card">
+      <div class="art"><span class="emoji">🌀</span></div>
+      <div class="cname">Portal</div>
+      <div class="meta"><span class="lvl">Especial</span></div>
+      <div class="item-desc">Use para escolher 1 entre 3 cartas elegíveis da partida.</div>
+      <button class="btn tiny" data-act="use-portal" data-i="${i}">Usar Portal</button>
+    </div>`;
+  }
   const def = UNIT_BY_ID[inst.unitId];
   const f = makeFighter(inst);
   const selCls = sel?.kind === "hand" && sel.index === i ? " selected" : "";
@@ -930,7 +956,7 @@ function handCardHtml(inst: UnitInst, i: number): string {
     ${keywordsHtml(f.keywords)}
     ${abilityHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
-    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender 🪙${SELL_GOLD}</button>
+    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender 🪙${sellGoldFor(inst.stars)}</button>
   </div>`;
 }
 
@@ -946,7 +972,7 @@ function handHtml(): string {
 
 function itemsHtml(): string {
   if (match.items.length === 0) {
-    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
+    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
   }
   return match.items
     .map((id, i) => {
@@ -1022,9 +1048,10 @@ function helperHtml(): string {
         <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
         <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
-        <li>3 cópias iguais viram uma unidade ★ e dão um item: 🎭 <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: 🎭 <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
-        <li>Venda qualquer carta por 🪙${SELL_GOLD}.</li>
+        <li>Venda cartas por 🪙${sellGoldFor(1)} (★), 🪙${sellGoldFor(2)} (★★) ou 🪙${sellGoldFor(3)} (★★★).</li>
         <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O <b>Mercenário</b> é neutro: não conta para sinergia.</li>
         <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
         <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “🌐 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
@@ -1063,21 +1090,46 @@ function levelDraftHtml(): string {
   </div></div>`;
 }
 
+function portalOfferHtml(): string {
+  const offer = match.portalOffer;
+  if (!offer) return "";
+  const cards = offer.choices
+    .map((id) => {
+      const def = UNIT_BY_ID[id];
+      const f = makeFighter({ uid: 0, unitId: id, stars: 1 });
+      return `<button type="button" class="card pick-card rar-${def.rarity}" data-act="pick-portal-card" data-v="${id}">
+        ${artHtml(id, def.icon, def.art)}
+        <div class="cname">${def.name}</div>
+        <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
+        <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+        ${keywordsHtml(f.keywords)}
+      </button>`;
+    })
+    .join("");
+  return `<div class="overlay"><div class="overlay-card level-draft">
+    <h1>🌀 Portal</h1>
+    <p>Escolha 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio.</p>
+    <div class="draft-row">${cards}</div>
+    <div class="actions"><button class="btn" data-act="cancel-portal">Fechar sem usar</button></div>
+  </div></div>`;
+}
+
 function recruitHtml(): string {
   const limit = match.maxRefreshes();
   const canRefresh = match.canRefresh();
   const limitTxt = Number.isFinite(limit) ? ` (${match.refreshesThisRound}/${limit} nesta rodada)` : "";
   return `${headerHtml()}
-  ${match.levelDraft ? levelDraftHtml() : ""}
+  ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
         ${opponentBarHtml()}
-        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO</small></h2>
+        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
         <div class="shop-x">
           <span class="pill pill-gold shop-gold">🪙 <b>${match.gold}</b> ouro</span>
           <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa 🪙${match.refreshCost()}.${limitTxt}">🔄 Atualizar loja 🪙${match.refreshCost()}${limitTxt}</button>
         </div>
+        ${gameMsg ? `<div class="msg err">${esc(gameMsg)}</div>` : ""}
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
@@ -1091,7 +1143,7 @@ function recruitHtml(): string {
         </div>
       </section>
       <section class="panel">
-        <h2>Sua mão <small>6 espaços · arraste para o campo, ou toque na carta e depois no espaço</small></h2>
+        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">🌀 Portal pendente (${match.portalPending}) — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
       </section>
       <section class="panel">
@@ -1685,6 +1737,7 @@ function finishBattle(): void {
 async function startFight(): Promise<void> {
   if (view !== "recruit" || !tour || tour.finished || ghostLoading || fighting) return;
   if (match.levelDraft) return; // escolha de item pendente ao subir o nível da loja
+  if (match.portalOffer) return; // escolha do Portal aberta
   const t = tour;
   const token = runToken;
   fighting = true;
@@ -1899,24 +1952,48 @@ document.addEventListener("click", (ev) => {
       enterTournament();
       break;
     case "buy":
-      match.buy(i);
+      tryBuy(i);
+      break;
+    case "use-portal":
+      if (match.openPortal(i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else render();
+      break;
+    case "pick-portal-card":
+      if (match.choosePortal(el.dataset.v ?? "")) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else render();
+      break;
+    case "cancel-portal":
+      match.cancelPortal();
+      gameMsg = "";
       sel = null;
       commit();
       break;
     case "sell-hand":
-      match.sell("hand", i);
-      sel = null;
-      commit();
+      if (match.sell("hand", i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else render();
       break;
     case "sell-field":
-      match.sell("field", i);
-      sel = null;
-      commit();
+      if (match.sell("field", i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else render();
       break;
     case "refresh":
-      match.refresh();
-      sel = null;
-      commit();
+      if (match.refresh()) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else render();
       break;
     case "pick-level-item":
       if (match.chooseLevelItem(el.dataset.v ?? "")) {
@@ -2087,18 +2164,22 @@ document.addEventListener("drop", (ev) => {
   if (!canDrop(d, zone.dataset.drop)) return;
   ev.preventDefault();
   const index = Number(zone.dataset.i);
+  if (zone.dataset.drop === "hand" && d.kind === "shop") {
+    clearDragMarks();
+    tryBuy(d.index);
+    return;
+  }
   if (zone.dataset.drop === "field") {
     if (d.kind === "hand") match.moveHandToField(d.index, index);
     else if (d.kind === "field") match.moveFieldToSlot(d.index, index);
     else if (d.kind === "item") match.equipItem(d.index, index);
   } else if (zone.dataset.drop === "hand") {
     if (d.kind === "field") match.moveFieldToHand(d.index);
-    else if (d.kind === "shop") match.buy(d.index);
   }
-        sel = null;
-      clearDragMarks();
-      commit();
-    });
+  sel = null;
+  clearDragMarks();
+  commit();
+});
 
 document.addEventListener("dragend", () => {
   drag = null;

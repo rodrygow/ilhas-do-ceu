@@ -17,7 +17,7 @@ import {
   type ItemId,
   type UnitInst,
 } from "./core";
-import { Match, botDeckFor, botTeamFor, unitPower } from "./game";
+import { HAND_SIZE, Match, PORTAL_ID, botDeckFor, botTeamFor, unitPower } from "./game";
 import type { GhostTeam } from "./ghosts";
 import { coinReward, xpReward, type TournamentSummary } from "./account";
 
@@ -544,6 +544,8 @@ export interface SavedMatchState {
   deck: string[] | null;
   refreshes?: number; // atualizações feitas nesta rodada
   levelDraft?: ItemId[] | null; // itens pendentes ao subir o nível da loja
+  portalPending?: number; // Portais esperando espaço na mão
+  portalOffer?: { uid: number; choices: string[] } | null; // escolha de Portal aberta
 }
 
 export interface SavedEntrantState {
@@ -607,6 +609,10 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       deck: t.match.deck ? [...t.match.deck] : null,
       refreshes: t.match.refreshesThisRound,
       levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
+      portalPending: t.match.portalPending,
+      portalOffer: t.match.portalOffer
+        ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] }
+        : null,
     },
     entrants: t.entrants.map((e) => ({
       id: e.id,
@@ -651,15 +657,18 @@ function intIn(v: unknown, min: number, max: number): number | null {
   return n;
 }
 
-function parseUnits(raw: unknown, max: number): UnitInst[] | null {
+function parseUnits(raw: unknown, max: number, allowPortal = false): UnitInst[] | null {
   if (!Array.isArray(raw) || raw.length > max) return null;
   const out: UnitInst[] = [];
   for (const r of raw) {
     if (!isObj(r)) return null;
     const uid = intIn(r.uid, 1, 1e9);
-    const unitId = typeof r.unitId === "string" && UNIT_BY_ID[r.unitId] ? r.unitId : null;
+    const isPortal = r.unitId === PORTAL_ID;
+    const unitId =
+      typeof r.unitId === "string" && (UNIT_BY_ID[r.unitId] || (allowPortal && isPortal)) ? r.unitId : null;
     const stars = intIn(r.stars, 1, 3);
     if (uid === null || !unitId || stars === null) return null;
+    if (isPortal && (!allowPortal || stars !== 1)) return null;
     const inst: UnitInst = { uid, unitId, stars: stars as 1 | 2 | 3 };
     if (Array.isArray(r.items) && r.items.length > 0) {
       const items = r.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, 4);
@@ -688,7 +697,7 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
     const id = m.shop[i];
     shop.push(typeof id === "string" && UNIT_BY_ID[id] ? id : null);
   }
-  const hand = parseUnits(m.hand, 6);
+  const hand = parseUnits(m.hand, HAND_SIZE, true);
   const field = parseUnits(m.field, 6);
   if (!hand || !field) return null;
   const items = Array.isArray(m.items)
@@ -803,6 +812,18 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
   t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
+  t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
+  t.match.portalOffer = null;
+  if (isObj(m.portalOffer)) {
+    const uid = intIn(m.portalOffer.uid, 1, 1e9);
+    const rawChoices = Array.isArray(m.portalOffer.choices) ? m.portalOffer.choices : [];
+    const choices: string[] = [];
+    for (const x of rawChoices.slice(0, 3)) {
+      if (typeof x === "string" && UNIT_BY_ID[x] && !choices.includes(x)) choices.push(x);
+    }
+    const portalInHand = t.match.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID);
+    if (uid !== null && portalInHand && choices.length > 0) t.match.portalOffer = { uid, choices };
+  }
   t.match.levelDraft = null;
   if (Array.isArray(m.levelDraft)) {
     const draft: ItemId[] = [];
@@ -822,6 +843,10 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   let maxUid = 0;
   for (const u of [...t.match.hand, ...t.match.human.field]) maxUid = Math.max(maxUid, u.uid);
   for (const e of t.entrants) for (const u of e.team) maxUid = Math.max(maxUid, u.uid);
+  t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
+  t.nextUid = Math.max(t.nextUid, maxUid + 1);
+  t.match.flushPortals();
+  for (const u of t.match.hand) maxUid = Math.max(maxUid, u.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
   // sorteios seguintes continuam diferentes do início da partida

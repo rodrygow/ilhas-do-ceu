@@ -27,7 +27,7 @@ import {
   type UnitInst,
 } from "./core";
 import { HEROES, UNITS, UNIT_BY_ID } from "./catalog";
-import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, goldForRound, sellGoldFor, shopLevel } from "./game";
+import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, UPGRADE_BASE_COST, goldForRound, sellGoldFor } from "./game";
 import {
   AVATARS,
   BOOSTER_COST,
@@ -688,8 +688,13 @@ function tryBuy(i: number): void {
     return;
   }
   const id = match.shop[i];
-  const full = !!id && match.hand.length >= HAND_SIZE && match.gold >= UNIT_BY_ID[id].cost;
-  gameMsg = full ? "Mão cheia — venda ou posicione uma carta" : "";
+  const poor = !!id && match.gold < SHOP_CARD_COST;
+  const full = !!id && !poor && match.hand.length >= HAND_SIZE;
+  gameMsg = poor
+    ? `Ouro insuficiente: cada carta custa 🪙${SHOP_CARD_COST}`
+    : full
+      ? "Mão cheia — venda ou posicione uma carta"
+      : "";
   render();
 }
 
@@ -848,7 +853,7 @@ function headerHtml(): string {
       ${acc ? `<span class="pill pill-user">${acc.avatar} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
       ${phasePill}
       <span class="pill">Rodada <b>${match.round}</b></span>
-      <span class="pill">Loja Nv <b>${shopLevel(match.round)}</b></span>
+      <span class="pill">Loja Nv <b>${match.shopLevel()}</b></span>
       <span class="pill pill-gold">🪙 <b>${match.gold}</b></span>
     </div>
   </header>`;
@@ -926,18 +931,26 @@ function tournamentHtml(): string {
 
 function shopCardHtml(i: number): string {
   const id = match.shop[i];
-  if (!id) return `<div class="card empty"><span class="empty-txt">vendido</span></div>`;
+  const frozen = !!match.frozen[i];
+  const freezeBtn = `<button class="btn tiny" data-act="freeze" data-i="${i}">${frozen ? "🔥 Descongelar" : "🧊 Congelar"}</button>`;
+  if (!id) {
+    return `<div class="card empty${frozen ? " frozen" : ""}">
+      <span class="empty-txt">${frozen ? "vendido · congelado" : "vendido"}</span>
+      ${freezeBtn}
+    </div>`;
+  }
   const def = UNIT_BY_ID[id];
-  const canAfford = match.gold >= def.cost;
-  return `<div class="card draggable rar-${def.rarity}" draggable="true" data-drag="shop" data-i="${i}">
+  const canAfford = match.gold >= SHOP_CARD_COST;
+  return `<div class="card draggable rar-${def.rarity}${frozen ? " frozen" : ""}" draggable="true" data-drag="shop" data-i="${i}">
     ${artHtml(id, def.icon, def.art)}
-    <div class="cname">${def.name}</div>
+    <div class="cname">${def.name}${frozen ? " 🧊" : ""}</div>
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
     ${abilityDescHtml(def)}
-    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar 🪙${def.cost}</button>
+    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar 🪙${SHOP_CARD_COST}</button>
+    ${freezeBtn}
   </div>`;
 }
 
@@ -1090,9 +1103,9 @@ function helperHtml(): string {
     <section class="panel">
       <h2>Como jogar</h2>
       <ol>
-        <li>Você começa a rodada 1 com 🪙${goldForRound(1)}. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
-        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
-        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
+        <li>Você começa a rodada 1 com 🪙${goldForRound(1)}. O ouro é da rodada: a rodada 1 dá 🪙3, cada rodada seguinte dá +🪙1 até o teto de 🪙10, e a sobra <b>não acumula</b> para a próxima. Vendas e bônus da rodada somam normalmente. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>Toda carta da loja custa 🪙${SHOP_CARD_COST}, qualquer que seja o nível da carta. A loja <b>não sobe sozinha</b>: use o botão <b>Subir loja</b> (Nv 2 = 🪙4, Nv 3 = 🪙6, Nv 4 = 🪙8, Nv 5 = 🪙10). A cada rodada sem subir, o custo do próximo upgrade cai 🪙1, até 🪙0; ao subir, o desconto zera para o próximo nível. <b>Loja Nv 1</b> só tem cartas Nv 1; <b>Nv 2</b> mistura Nv 1 e Nv 2; assim até o Nv 5. Ao subir de nível, você escolhe 1 entre 3 itens.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras, custa 🪙${REFRESH_COST} e não tem limite por rodada. Ele também descongela a loja. Use <b>Congelar</b> em um espaço da loja para guardar a carta (ou o espaço vendido/vazio) para a próxima rodada; slots congelados descongelam sozinhos no início da rodada seguinte.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: 🎭 <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</li>
         <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
@@ -1130,7 +1143,7 @@ function levelDraftHtml(): string {
     })
     .join("");
   return `<div class="overlay"><div class="overlay-card level-draft">
-    <h1>Loja subiu para o nível ${shopLevel(match.round)}!</h1>
+    <h1>Loja subiu para o nível ${match.shopLevel()}!</h1>
     <p>Escolha 1 item para guardar.</p>
     <div class="draft-row">${cards}</div>
   </div></div>`;
@@ -1162,21 +1175,27 @@ function portalOfferHtml(): string {
 }
 
 function recruitHtml(): string {
-  const limit = match.maxRefreshes();
   const canRefresh = match.canRefresh();
-  const limitTxt = Number.isFinite(limit) ? ` (${match.refreshesThisRound}/${limit} nesta rodada)` : "";
+  const upgCost = match.upgradeCost();
+  const maxLvl = match.shopLevel() >= 5;
+  const canUpg = match.canUpgrade();
+  const upgTxt = maxLvl
+    ? "Loja no nível máximo"
+    : `Subir loja 🪙${upgCost}${match.upgradeDiscount > 0 ? ` (base 🪙${UPGRADE_BASE_COST[match.shopLevel() + 1]} - desconto 🪙${match.upgradeDiscount})` : ""}`;
   return `${headerHtml()}
   ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
         ${opponentBarHtml()}
-        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
+        <h2>Loja <small>Loja Nv ${match.shopLevel()} · cartas até Nv ${match.shopLevel()} · cada carta custa 🪙${SHOP_CARD_COST} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
         <div class="shop-x">
-          <span class="pill pill-gold shop-gold">🪙 <b>${match.gold}</b> ouro</span>
-          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa 🪙${match.refreshCost()}.${limitTxt}">🔄 Atualizar loja 🪙${match.refreshCost()}${limitTxt}</button>
+          <span class="pill pill-gold shop-gold">🪙 <b>${match.gold}</b> ouro da rodada</span>
+          <button class="btn" data-act="upgrade-shop" ${canUpg ? "" : "disabled"} title="Sobe a loja 1 nível. O custo cai 🪙1 a cada rodada sem subir (mínimo 🪙0) e zera o desconto ao subir.">${upgTxt}</button>
+          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras e descongela a loja. Custa 🪙${match.refreshCost()}.">🔄 Atualizar loja 🪙${match.refreshCost()}</button>
         </div>
         ${gameMsg ? `<div class="msg err">${esc(gameMsg)}</div>` : ""}
+        ${match.gold < SHOP_CARD_COST && match.shop.some((id) => !!id) ? `<div class="msg err">Ouro insuficiente: cada carta custa 🪙${SHOP_CARD_COST}.</div>` : ""}
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
@@ -2058,6 +2077,20 @@ document.addEventListener("click", (ev) => {
         sel = null;
         commit();
       } else render();
+      break;
+    case "upgrade-shop":
+      if (match.upgradeShop()) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else {
+        gameMsg = match.shopLevel() >= 5 ? "Loja já está no nível máximo" : "Ouro insuficiente para subir a loja";
+        render();
+      }
+      break;
+    case "freeze":
+      if (match.toggleFreeze(i)) gameMsg = "";
+      commit();
       break;
     case "pick-level-item":
       if (match.chooseLevelItem(el.dataset.v ?? "")) {

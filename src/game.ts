@@ -31,6 +31,8 @@ export interface Player {
   placement: number;
   field: UnitInst[];
   favClass?: ClassId; // classe que o robô tenta juntar
+  botLevel?: number; // nível da loja do robô (mesma economia manual)
+  botDiscount?: number; // desconto do próximo upgrade do robô
 }
 
 export interface RoundOutcome {
@@ -47,6 +49,10 @@ export const HAND_SIZE = 7;
 export const SHOP_SIZE = 5;
 export const SELL_GOLD = 1;
 export const REFRESH_COST = 1;
+// Toda carta da loja custa o mesmo, qualquer que seja o nível da carta.
+export const SHOP_CARD_COST = 3;
+// Custo base para subir a loja para o próximo nível (2 a 5).
+export const UPGRADE_BASE_COST: Record<number, number> = { 2: 4, 3: 6, 4: 8, 5: 10 };
 // Carta especial de fusão: não está no catálogo e só existe na mão.
 export const PORTAL_ID = "portal";
 
@@ -55,10 +61,11 @@ export function sellGoldFor(stars: number): number {
   return stars >= 3 ? 9 : stars === 2 ? 3 : SELL_GOLD;
 }
 
-// Ouro por rodada: rodada 1 = 5 🪙, depois sobe 1 por rodada até 12.
+// Ouro da rodada: rodada 1 = 3 🪙, +1 por rodada até o teto de 10.
+// O ouro é da rodada: a sobra não acumula para a próxima.
 export function goldForRound(round: number): number {
-  if (round <= 1) return 5;
-  return Math.min(12, 2 + round);
+  if (round <= 1) return 3;
+  return Math.min(10, 2 + round);
 }
 
 // Custo do botão Atualizar: sempre 🪙1 em todas as rodadas.
@@ -66,14 +73,22 @@ export function refreshCostFor(_round: number): number {
   return REFRESH_COST;
 }
 
-// Limite de atualizações por rodada: na rodada 1 são 2, para o jogador
-// montar o time e não torrar o ouro todo em atualizações. Depois, sem limite.
-export function maxRefreshesFor(round: number): number {
-  return round <= 1 ? 2 : Infinity;
+// Reroll sem limite por rodada.
+export function maxRefreshesFor(_round: number): number {
+  return Infinity;
 }
 
-// Nível da loja conforme a rodada (1 a 5).
-export function shopLevel(round: number): number {
+// Custo atual para subir a loja: base do próximo nível menos o desconto,
+// mínimo 0. No nível 5 não há mais upgrade (Infinity).
+export function upgradeCostFor(level: number, discount: number): number {
+  if (level >= 5) return Infinity;
+  const base = UPGRADE_BASE_COST[level + 1] ?? 0;
+  return Math.max(0, base - Math.max(0, discount));
+}
+
+// Nível da loja no modelo antigo (automático pela rodada). Só serve para
+// migrar saves antigos sem quebrar.
+export function legacyShopLevel(round: number): number {
   if (round <= 1) return 1;
   if (round <= 3) return 2;
   if (round <= 5) return 3;
@@ -107,7 +122,11 @@ export class Match {
   placement = 0;
   rules: MatchRules; // 3 classes, 3 raças e 1 neutra desta partida
   deck: string[] | null; // deck do jogador (fonte da loja); null = todas as cartas liberadas
-  refreshesThisRound = 0; // atualizações feitas nesta rodada (ver maxRefreshesFor)
+  refreshesThisRound = 0; // atualizações feitas nesta rodada (sem limite)
+  shopLvl = 1; // nível da loja (1 a 5): só sobe com o botão Subir loja
+  upgradeDiscount = 0; // rodadas sem subir: desconto no próximo upgrade
+  upgradedThisRound = false; // já subiu a loja nesta rodada?
+  frozen: boolean[] = Array.from({ length: SHOP_SIZE }, () => false); // slots congelados
   playedThisRound = new Set<number>(); // uids que já dispararam Ao Jogar nesta rodada
   levelDraft: ItemId[] | null = null; // escolha de item pendente ao subir o nível da loja
   portalPending = 0; // Portais esperando espaço na mão
@@ -143,11 +162,13 @@ export class Match {
         placement: 0,
         field: [],
         favClass: CLASSES[Math.floor(this.rand() * CLASSES.length)].id,
+        botLevel: 1,
+        botDiscount: 0,
       });
     }
   }
 
-  // Rodada 1 = 4 🪙, depois sobe 1 por rodada até 12.
+  // Ouro da rodada: 3 na rodada 1, +1 por rodada até 10.
   goldForRound(round: number): number {
     return goldForRound(round);
   }
@@ -156,13 +177,48 @@ export class Match {
     return refreshCostFor(this.round);
   }
 
-  // Pode atualizar a loja? Precisa de ouro e estar dentro do limite da rodada.
+  // Pode atualizar a loja? Só precisa de ouro (reroll sem limite por rodada).
   canRefresh(): boolean {
-    return this.gold >= this.refreshCost() && this.refreshesThisRound < maxRefreshesFor(this.round);
+    return this.gold >= this.refreshCost();
   }
 
   maxRefreshes(): number {
     return maxRefreshesFor(this.round);
+  }
+
+  // Custo atual do botão Subir loja (já com desconto).
+  upgradeCost(): number {
+    return upgradeCostFor(this.shopLvl, this.upgradeDiscount);
+  }
+
+  canUpgrade(): boolean {
+    return this.shopLvl < 5 && this.gold >= this.upgradeCost();
+  }
+
+  // Sobe a loja 1 nível, paga o custo atual, zera o desconto e oferece
+  // a escolha de 1 item entre 3 (mantém a escolha pendente se já houver).
+  upgradeShop(): boolean {
+    if (this.shopLvl >= 5 || this.gold < this.upgradeCost()) return false;
+    const cost = this.upgradeCost();
+    this.gold -= cost;
+    this.shopLvl++;
+    this.upgradeDiscount = 0;
+    this.upgradedThisRound = true;
+    if (!this.levelDraft) {
+      const pool: ItemId[] = ITEMS
+        .filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina"))
+        .map((it) => it.id);
+      shuffle(pool, this.rand);
+      this.levelDraft = pool.slice(0, 3);
+    }
+    return true;
+  }
+
+  // Congela/descongela um espaço da loja (inclusive vazio/vendido).
+  toggleFreeze(index: number): boolean {
+    if (index < 0 || index >= SHOP_SIZE) return false;
+    this.frozen[index] = !this.frozen[index];
+    return this.frozen[index];
   }
 
   // Escolhe 1 entre 3 itens ao subir o nível da loja.
@@ -175,13 +231,13 @@ export class Match {
     return true;
   }
 
-  // Nível da loja nesta rodada (1 a 5).
+  // Nível da loja (1 a 5): fica no nível até o jogador usar Subir loja.
   shopLevel(): number {
-    return shopLevel(this.round);
+    return this.shopLvl;
   }
 
-  allowedCosts(round: number): number[] {
-    const max = shopLevel(round);
+  allowedCosts(_round: number): number[] {
+    const max = this.shopLvl;
     return Array.from({ length: max }, (_, i) => i + 1);
   }
 
@@ -197,14 +253,14 @@ export class Match {
       if (fromDeck.length > 0) base = fromDeck;
     }
     // Heróis neutros entram pela loja a partir do nível da carta (nunca no T1).
-    const lvl = shopLevel(this.round);
+    const lvl = this.shopLvl;
     const heroes = UNITS.filter((u) => !!u.hero && u.cost <= lvl);
     const ids = new Set(base.map((u) => u.id));
     return [...base, ...heroes.filter((h) => !ids.has(h.id))];
   }
 
   rollShop(): (string | null)[] {
-    const weights = SHOP_WEIGHTS[shopLevel(this.round)] ?? [1];
+    const weights = SHOP_WEIGHTS[this.shopLvl] ?? [1];
     const pool = this.shopPool();
     const out: (string | null)[] = [];
     for (let n = 0; n < SHOP_SIZE; n++) {
@@ -228,40 +284,41 @@ export class Match {
     return out;
   }
 
-  // Começa a próxima rodada: dá o ouro, sorteia a loja e monta os times dos robôs.
-  // Ao subir o nível da loja, oferece 3 itens para escolher 1.
+  // Começa a próxima rodada: dá o ouro da rodada, sorteia a loja (mantendo
+  // slots congelados desta rodada, que descongelam no início da seguinte) e
+  // monta os times dos robôs. A loja não sobe mais sozinha.
   startRound(): void {
-    const prevLevel = shopLevel(this.round);
+    if (this.round > 0 && !this.upgradedThisRound) this.upgradeDiscount = Math.min(99, this.upgradeDiscount + 1);
+    this.upgradedThisRound = false;
+    const oldShop = this.shop;
+    const oldFrozen = this.frozen;
     this.round++;
-    const newLevel = shopLevel(this.round);
-    this.gold = this.goldForRound(this.round);
+    this.gold = this.goldForRound(this.round); // sobra da rodada anterior não acumula
     this.refreshesThisRound = 0;
     this.playedThisRound.clear();
-    this.shop = this.rollShop();
-    if (newLevel > prevLevel) {
-      // Máscara só entra na escolha se a classe Ladina estiver ativa na partida.
-      const pool: ItemId[] = ITEMS
-        .filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina"))
-        .map((it) => it.id);
-      shuffle(pool, this.rand);
-      this.levelDraft = pool.slice(0, 3);
-    } else {
-      this.levelDraft = null;
-    }
+    const rolled = this.rollShop();
+    this.shop = rolled.map((id, i) => (oldFrozen[i] ? oldShop[i] ?? null : id));
+    this.frozen = Array.from({ length: SHOP_SIZE }, () => false);
     this.portalOffer = null;
     this.flushPortals();
     for (const p of this.players) {
-      if (!p.human && p.alive) p.field = this.botTeam(p.favClass, p.field);
+      if (!p.human && p.alive) {
+        const econ = { level: p.botLevel ?? 1, discount: p.botDiscount ?? 0 };
+        p.field = this.botTeam(p.favClass, p.field, econ);
+        p.botLevel = econ.level;
+        p.botDiscount = econ.discount;
+      }
     }
   }
 
-  // Botão Atualizar: troca as cartas da loja por outras. Custa refreshCost().
+  // Botão Atualizar: troca as cartas da loja por outras e descongela a loja.
   refresh(): boolean {
     if (!this.canRefresh()) return false;
     const cost = this.refreshCost();
     this.gold -= cost;
     this.refreshesThisRound++;
     this.shop = this.rollShop();
+    this.frozen = Array.from({ length: SHOP_SIZE }, () => false);
     return true;
   }
 
@@ -280,8 +337,7 @@ export class Match {
   canBuy(index: number): boolean {
     const id = this.shop[index];
     if (!id) return false;
-    const def = UNIT_BY_ID[id];
-    if (def.cost > this.gold) return false;
+    if (this.gold < SHOP_CARD_COST) return false;
     if (this.hand.length < HAND_SIZE) return true;
     return this.wouldFuseOnBuy(id);
   }
@@ -289,8 +345,7 @@ export class Match {
   buy(index: number): boolean {
     if (!this.canBuy(index)) return false;
     const id = this.shop[index]!;
-    const def = UNIT_BY_ID[id];
-    this.gold -= def.cost;
+    this.gold -= SHOP_CARD_COST;
     this.shop[index] = null;
     this.hand.push({ uid: this.nextUid++, unitId: id, stars: 1 });
     this.mergeHuman();
@@ -390,7 +445,7 @@ export class Match {
   }
 
   private rollPortalChoices(): string[] {
-    const level = shopLevel(this.round);
+    const level = this.shopLvl;
     const weights = SHOP_WEIGHTS[level] ?? [1];
     const pool = this.shopPool().filter((u) => u.cost <= level);
     const choices: string[] = [];
@@ -534,8 +589,8 @@ export class Match {
 
   // Time de robô: guarda o time das rodadas anteriores, gasta o ouro do round
   // comprando unidades (prefere cópias para evoluir estrela e a classe favorita).
-  botTeam(fav?: ClassId, base: UnitInst[] = []): UnitInst[] {
-    return botTeamFor(this.round, fav, base, this.rand, () => this.nextUid++, this.rules);
+  botTeam(fav?: ClassId, base: UnitInst[] = [], econ: BotEcon = { level: 1, discount: 0 }): UnitInst[] {
+    return botTeamFor(this.round, fav, base, this.rand, () => this.nextUid++, this.rules, null, econ);
   }
 
   private applyDamage(p: Player, dmg: number): void {
@@ -668,6 +723,11 @@ export function botDeckFor(rules: MatchRules, fav: ClassId | undefined, rand: ()
   return deck;
 }
 
+export interface BotEcon {
+  level: number; // nível da loja do robô (1 a 5)
+  discount: number; // desconto do próximo upgrade
+}
+
 export function botTeamFor(
   round: number,
   fav: ClassId | undefined,
@@ -676,45 +736,65 @@ export function botTeamFor(
   nextUid: () => number,
   rules?: MatchRules,
   deck?: string[] | null,
+  econ?: BotEcon,
 ): UnitInst[] {
+  // Mesma economia do jogador: ouro da rodada, carta a 🪙3, upgrade manual
+  // com desconto. O robô decide de forma simples se sobe a loja ou compra.
+  let level = Math.max(1, Math.min(5, econ?.level ?? 1));
+  let discount = Math.max(0, econ?.discount ?? 0);
   let budget = goldForRound(round);
-  const maxCost = shopLevel(round);
+  let upgraded = false;
+  if (level < 5) {
+    const cost = upgradeCostFor(level, discount);
+    const left = budget - cost;
+    // Sobe se ainda sobra para comprar ao menos 1 carta e se o desconto
+    // está bom ou se há ouro para 2 cartas depois do upgrade.
+    const want = left >= SHOP_CARD_COST && (cost <= 2 || left >= SHOP_CARD_COST * 2 || rand() < 0.5);
+    if (want) {
+      budget -= cost;
+      level++;
+      discount = 0;
+      upgraded = true;
+    } else {
+      discount = Math.min(99, discount + 1);
+    }
+  } else {
+    discount = 0;
+  }
   const allowed = rules ? unitsForRules(rules) : UNITS;
   const deckSet = deck && deck.length > 0 ? new Set(deck) : null;
   const fromDeck = deckSet ? allowed.filter((u) => deckSet.has(u.id)) : allowed;
-  const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= maxCost);
-  // Rodadas 1 a 3: robô não evolui estrela e o time fica no tamanho do ouro.
-  // Assim a força dele acompanha o nível da loja e a do jogador no começo.
-  const early = round <= 3;
+  const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= level);
   let team: UnitInst[] = [...base].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, 4);
   let guard = 0;
   let buys = 0;
-  while (budget > 0 && guard++ < 40 && buys < 8) {
-    const affordable = poolAll.filter((u) => u.cost <= budget);
-    if (affordable.length === 0) break;
-    const dupPool = affordable.filter((u) => team.some((t) => t.unitId === u.id && t.stars < 3));
-    const favPool = fav ? affordable.filter((u) => u.cls === fav) : [];
+  while (budget >= SHOP_CARD_COST && guard++ < 40 && buys < 8 && poolAll.length > 0) {
+    const dupPool = poolAll.filter((u) => team.some((t) => t.unitId === u.id && t.stars < 3));
+    const favPool = fav ? poolAll.filter((u) => u.cls === fav) : [];
     const roll = rand();
-    let pool = affordable;
-    if (!early && dupPool.length > 0 && roll < 0.35) pool = dupPool;
+    let pool = poolAll;
+    if (dupPool.length > 0 && roll < 0.35) pool = dupPool;
     else if (favPool.length > 0 && roll < 0.75) pool = favPool;
     const topCost = Math.max(...pool.map((u) => u.cost));
     const preferStrong = rand() < 0.65;
     const tier = preferStrong ? pool.filter((u) => u.cost === topCost) : pool;
     const pick = tier[Math.floor(rand() * tier.length)];
     team.push({ uid: nextUid(), unitId: pick.id, stars: 1 });
-    if (!early) team = mergeTeam(team);
-    budget -= pick.cost;
+    team = mergeTeam(team);
+    budget -= SHOP_CARD_COST;
     buys++;
   }
-  if (!early) team = mergeTeam(team);
-  const maxUnits = early ? Math.min(FIELD_SIZE, 3 + round) : FIELD_SIZE;
-  while (team.length > maxUnits) {
+  while (team.length > FIELD_SIZE) {
     let wi = 0;
     for (let k = 1; k < team.length; k++) {
       if (unitPower(team[k]) < unitPower(team[wi])) wi = k;
     }
     team.splice(wi, 1);
   }
+  if (econ) {
+    econ.level = level;
+    econ.discount = discount;
+  }
+  void upgraded;
   return team;
 }

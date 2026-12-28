@@ -17,8 +17,8 @@ import {
   type ItemId,
   type UnitInst,
 } from "./core";
-import { HAND_SIZE, Match, PORTAL_ID, botDeckFor, botTeamFor, unitPower } from "./game";
-import type { GhostTeam } from "./ghosts";
+import { HAND_SIZE, Match, PORTAL_ID, SHOP_SIZE, botDeckFor, botTeamFor, legacyShopLevel, unitPower } from "./game";
+import { capGhostTeam, type GhostTeam } from "./ghosts";
 import { coinReward, xpReward, type TournamentSummary } from "./account";
 
 export const GROUP_SIZE = 8;
@@ -39,6 +39,8 @@ export interface Entrant {
   human: boolean;
   favClass?: ClassId; // classe que o robô tenta juntar
   botDeck?: string[]; // deck do robô (fonte da loja dele)
+  botLevel?: number; // nível da loja do robô (mesma economia manual)
+  botDiscount?: number; // desconto do próximo upgrade do robô
   ghost?: GhostTeam; // time salvo de outro jogador (partida assíncrona) nesta rodada
   team: UnitInst[];
   group: "A" | "B";
@@ -258,12 +260,15 @@ export class Tournament {
     const opp = this.humanOpponent();
     if (!opp) return false;
     if (ghost.round !== this.match.round) return false;
+    // Time de versão antiga pode ser forte demais: limita ao teto da economia nova.
+    const team = capGhostTeam(ghost.team, ghost.round);
+    if (team.length === 0) return false;
     opp.ghost = {
       nickname: String(ghost.nickname ?? "Jogador").slice(0, 16) || "Jogador",
       avatar: typeof ghost.avatar === "string" && ghost.avatar ? ghost.avatar : "🦊",
       level: Math.max(1, Math.min(99, Math.floor(Number(ghost.level) || 1))),
       round: this.match.round,
-      team: ghost.team,
+      team,
     };
     return true;
   }
@@ -285,7 +290,10 @@ export class Tournament {
     for (const e of this.entrants) {
       if (e.human) continue;
       if (this.phase === "vidas" && !e.alive) continue;
-      e.team = botTeamFor(r, e.favClass, e.team, this.rand, () => this.nextUid++, this.match.rules, e.botDeck);
+      const econ = { level: e.botLevel ?? 1, discount: e.botDiscount ?? 0 };
+      e.team = botTeamFor(r, e.favClass, e.team, this.rand, () => this.nextUid++, this.match.rules, e.botDeck, econ);
+      e.botLevel = econ.level;
+      e.botDiscount = econ.discount;
     }
     if (this.phase === "grupos") {
       this.groupRound++;
@@ -546,6 +554,10 @@ export interface SavedMatchState {
   nextUid: number;
   deck: string[] | null;
   refreshes?: number; // atualizações feitas nesta rodada
+  shopLvl?: number; // nível da loja (v1.3.9+); save antigo usa o nível por rodada
+  upgradeDiscount?: number; // desconto do próximo upgrade
+  upgradedThisRound?: boolean; // já subiu a loja nesta rodada
+  frozen?: boolean[]; // slots congelados da loja
   levelDraft?: ItemId[] | null; // itens pendentes ao subir o nível da loja
   portalPending?: number; // Portais esperando espaço na mão
   portalOffer?: { uid: number; choices: string[] } | null; // escolha de Portal aberta
@@ -560,6 +572,8 @@ export interface SavedEntrantState {
   human: boolean;
   favClass?: ClassId;
   botDeck?: string[];
+  botLevel?: number;
+  botDiscount?: number;
   team: UnitInst[];
   group: "A" | "B";
   points: number;
@@ -612,6 +626,10 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       nextUid: t.match.nextUid,
       deck: t.match.deck ? [...t.match.deck] : null,
       refreshes: t.match.refreshesThisRound,
+      shopLvl: t.match.shopLvl,
+      upgradeDiscount: t.match.upgradeDiscount,
+      upgradedThisRound: t.match.upgradedThisRound,
+      frozen: [...t.match.frozen],
       levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
       portalPending: t.match.portalPending,
       portalOffer: t.match.portalOffer
@@ -630,6 +648,8 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       human: e.human,
       favClass: e.favClass,
       botDeck: e.botDeck ? [...e.botDeck] : undefined,
+      botLevel: e.botLevel,
+      botDiscount: e.botDiscount,
       team: copyUnits(e.team),
       group: e.group,
       points: e.points,
@@ -785,6 +805,8 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
     if (Array.isArray(e.botDeck)) {
       entrant.botDeck = e.botDeck.filter((x): x is string => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
     }
+    entrant.botLevel = intIn(e.botLevel, 1, 5) ?? legacyShopLevel(round);
+    entrant.botDiscount = intIn(e.botDiscount, 0, 99) ?? 0;
     entrants.push(entrant);
   }
   const human = entrants.find((e) => e.human);
@@ -863,6 +885,11 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
   t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
+  // Loja: v1.3.9+ guarda o nível e o desconto; save antigo usa o nível por rodada.
+  t.match.shopLvl = intIn(m.shopLvl, 1, 5) ?? legacyShopLevel(round);
+  t.match.upgradeDiscount = intIn(m.upgradeDiscount, 0, 99) ?? 0;
+  t.match.upgradedThisRound = m.upgradedThisRound === true;
+  t.match.frozen = Array.from({ length: SHOP_SIZE }, (_, i) => Array.isArray(m.frozen) && m.frozen[i] === true);
   t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
   t.match.portalOffer = null;
   t.match.portalChoices = new Map();

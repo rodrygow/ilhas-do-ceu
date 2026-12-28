@@ -22,7 +22,7 @@ import {
   type HistoryEntry,
   type TournamentSummary,
 } from "./src/account";
-import { MAX_GHOST_ROUND, TEAM_TTL_DAYS, TEAM_TTL_MS, sanitizeTeam } from "./src/ghosts";
+import { MAX_GHOST_ROUND, TEAM_TTL_DAYS, TEAM_TTL_MS, capGhostTeam, sanitizeTeam } from "./src/ghosts";
 import { FRAGMENTS_PER_RARITY,
   FRAGMENT_CARD_COST,
   MAX_DECK_COPIES,
@@ -638,9 +638,10 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
   // Partidas assíncronas: salva o time que o jogador levou para a luta.
   // Um time por jogador e rodada; os mais novos ficam na frente.
   if (path === "/api/teams/submit" && req.method === "POST") {
-    const team = sanitizeTeam(body.team);
-    if (team.length === 0) return json({ error: "Time vazio ou inválido." }, 400);
     const round = clampInt(body.round, 1, MAX_GHOST_ROUND);
+    // Teto da economia nova: evita snapshot antigo forte demais nas rodadas iniciais.
+    const team = capGhostTeam(sanitizeTeam(body.team), round);
+    if (team.length === 0) return json({ error: "Time vazio ou inválido." }, 400);
     const ghost: StoredGhost = {
       owner: key,
       nickname: acc!.nickname,

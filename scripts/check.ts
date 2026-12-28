@@ -24,7 +24,7 @@ import {
   type RaceId,
   type UnitInst,
 } from "../src/core";
-import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_WEIGHTS, sellGoldFor } from "../src/game";
+import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
 import {
   GROUP_ROUNDS,
   GROUP_SIZE,
@@ -49,7 +49,7 @@ import {
   xpForLevel,
   xpReward,
 } from "../src/account";
-import { sanitizeTeam } from "../src/ghosts";
+import { capGhostTeam, maxGhostStarsForRound, maxGhostUnitsForRound, sanitizeTeam } from "../src/ghosts";
 import {
   BOOSTER_SIZE,
   DECK_SIZE,
@@ -134,10 +134,9 @@ assert(synergiesFor(mercs).every((s) => s.count === 0), "mercenario neutro nao c
 
 // loja por nível: Nv 1 só Nv 1; Nv 2 mistura Nv 1 e 2; ... Nv 5 mistura Nv 1 a 5
 const costsByLevel: Record<number, Set<number>> = {};
-for (let round = 1; round <= 12; round++) {
-  const g = new Match(77 + round);
-  g.round = round;
-  const lvl = g.shopLevel();
+for (const lvl of [1, 2, 3, 4, 5]) {
+  const g = new Match(77 + lvl);
+  g.shopLvl = lvl; // v1.3.9: o nivel da loja e manual
   for (let n = 0; n < 80; n++) {
     for (const id of g.rollShop()) {
       const cost = UNIT_BY_ID[id!].cost;
@@ -165,20 +164,17 @@ assert(
 assert(SHOP_WEIGHTS[3][1] > SHOP_WEIGHTS[2][1] && SHOP_WEIGHTS[4][1] > SHOP_WEIGHTS[3][1], "chance do Nv 2 sobe com o nivel da loja");
 assert(SHOP_WEIGHTS[4][2] > SHOP_WEIGHTS[3][2] && SHOP_WEIGHTS[5][2] > SHOP_WEIGHTS[4][2], "chance do Nv 3 sobe com o nivel da loja");
 
-// botão Atualizar custa sempre 1; rodada 1 com 5 de ouro e limite de 2 atualizações
+// botão Atualizar custa sempre 1; rodada 1 com 3 de ouro e sem limite por rodada
 const gShop = new Match(9);
 gShop.startRound();
-assert(REFRESH_COST === 1 && gShop.gold === 5 && gShop.refreshCost() === 1, "atualizar custa 1 em todas as rodadas e a rodada 1 comeca com 5");
+assert(REFRESH_COST === 1 && gShop.gold === 3 && gShop.refreshCost() === 1, "atualizar custa 1 e a rodada 1 comeca com 3");
 assert(
-  gShop.refresh() && gShop.gold === 4 && gShop.shop.every((id) => id !== null && UNIT_BY_ID[id].cost === 1),
+  gShop.refresh() && gShop.gold === 2 && gShop.shop.every((id) => id !== null && UNIT_BY_ID[id].cost === 1),
   "atualizar troca a loja e gasta 1 na rodada 1",
 );
-assert(gShop.refresh() && gShop.gold === 3, "segunda atualizacao na rodada 1");
-assert(!gShop.canRefresh() && !gShop.refresh() && gShop.gold === 3, "limite de 2 atualizacoes na rodada 1");
-gShop.round = 2;
-gShop.gold = 1;
-assert(gShop.refreshCost() === 1 && gShop.refresh() && gShop.gold === 0, "na rodada 2 atualizar gasta 1");
-assert(!gShop.refresh() && gShop.gold === 0, "sem ouro nao atualiza");
+assert(gShop.canRefresh() && gShop.refresh() && gShop.gold === 1, "segunda atualizacao na rodada 1");
+assert(gShop.canRefresh() && gShop.refresh() && gShop.gold === 0, "terceira atualizacao na rodada 1 sem limite");
+assert(!gShop.canRefresh() && !gShop.refresh() && gShop.gold === 0, "sem ouro nao atualiza");
 
 // artes do usuário usadas pelas cartas: só as duas novas dos ursos
 const artIds = new Set(UNITS.filter((u) => u.art).map((u) => u.art!));
@@ -201,7 +197,7 @@ assert(
 // 3) mão, campo, ordem, venda, itens
 const m = new Match(42);
 m.startRound();
-assert(m.round === 1 && m.gold === 5, "comeca com 5 de ouro");
+assert(m.round === 1 && m.gold === 3, "comeca com 3 de ouro");
 
 m.gold = 20;
 m.shop = ["faisca", "faisca", "faisca", "lobo", "lobo"];
@@ -267,7 +263,7 @@ assert(ITEM_BY_ID["mascara"].onlyClass === "ladina", "mascara e item de ladina")
 // mão cheia bloqueia compra; vender libera
 const m2 = new Match(7);
 m2.startRound();
-assert(m2.gold === 5, "outra partida tambem comeca com 5");
+assert(m2.gold === 3, "outra partida tambem comeca com 3");
 m2.gold = 100;
 const ids7 = ["broto", "pedrinha", "asa", "musgo", "faisca", "lobo", "tartaruga"];
 for (let k = 0; k < HAND_SIZE; k++) {
@@ -734,7 +730,14 @@ console.log(
   assert(!tg.applyGhost({ nickname: "X", avatar: "🦊", level: 1, round: 9, team: ghostTeam }), "ghost de outra rodada e recusado");
   assert(!tg.applyGhost({ nickname: "X", avatar: "🦊", level: 1, round: 1, team: [] }), "ghost vazio e recusado");
   assert(tg.applyGhost({ nickname: "Nina Real", avatar: "🦊", level: 7, round: 1, team: ghostTeam }), "ghost da rodada atual e aceito");
-  assert(tg.humanGhost()?.nickname === "Nina Real" && tg.humanOpponent()!.ghost?.team.length === 3, "ghost fica no adversario da rodada");
+  assert(
+    tg.humanGhost()?.nickname === "Nina Real" && tg.humanOpponent()!.ghost?.team.length === maxGhostUnitsForRound(1),
+    "ghost fica no adversario e e limitado ao teto da rodada",
+  );
+  assert(
+    tg.humanOpponent()!.ghost!.team.every((u) => u.stars <= maxGhostStarsForRound(1) && (u.items ?? []).length === 0),
+    "ghost antigo tem estrelas e itens limitados na rodada 1",
+  );
   const outGhost = tg.resolveHumanFight();
   assert(outGhost.opponent !== null, "luta contra o time salvo acontece");
   // o robo continua na tabela do grupo (o ghost so muda o time da luta)
@@ -794,28 +797,27 @@ function autoPlay(g: Match): void {
 {
   const g = new Match(555);
   g.startRound();
-  assert(g.levelDraft === null, "rodada 1 nao oferece item de nivel");
-  g.round = 1;
-  g.startRound(); // rodada 2: loja sobe para Nv 2
-  assert(g.shopLevel() === 2 && Array.isArray(g.levelDraft) && g.levelDraft.length === 3, "subir o nivel da loja oferece 3 itens");
+  assert(g.levelDraft === null && g.shopLevel() === 1, "rodada 1 nao oferece item de nivel");
+  g.gold = 20;
+  assert(g.upgradeShop() && g.shopLevel() === 2, "Subir loja sobe para o Nv 2");
+  assert(Array.isArray(g.levelDraft) && g.levelDraft.length === 3, "subir o nivel da loja oferece 3 itens");
   const pick = g.levelDraft![0];
   const itemsBefore = g.items.length;
   assert(!g.chooseLevelItem("item_falso") && g.items.length === itemsBefore, "item fora da escolha e recusado");
   assert(g.chooseLevelItem(pick) && g.items.length === itemsBefore + 1 && g.levelDraft === null, "escolhe 1 item e fecha a escolha");
   assert(!g.chooseLevelItem(pick), "sem escolha pendente nao escolhe de novo");
-  g.round = 3;
-  g.startRound();
-  assert(g.shopLevel() === 3 && !!g.levelDraft && g.levelDraft.length === 3, "subir para Nv 3 oferece 3 itens");
+  assert(g.upgradeShop() && g.shopLevel() === 3 && !!g.levelDraft && g.levelDraft.length === 3, "subir para Nv 3 oferece 3 itens");
 
   // salvar/restaurar guarda a escolha pendente e as atualizações
   const tSave = new Tournament(4321, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
   tSave.startNextRound();
-  tSave.startNextRound();
+  tSave.match.gold = 20;
+  assert(tSave.match.upgradeShop(), "torneio sobe a loja manualmente");
   assert(tSave.match.levelDraft !== null, "torneio guarda escolha pendente");
   tSave.match.refresh();
   const st = saveTournamentState(tSave);
   const tr = restoreTournamentState(JSON.parse(JSON.stringify(st)));
-  assert(!!tr && tr.match.levelDraft?.length === 3 && tr.match.refreshesThisRound === 1, "restaura escolha pendente e atualizacoes");
+  assert(!!tr && tr.match.levelDraft?.length === 3 && tr.match.refreshesThisRound === 1 && tr.match.shopLevel() === 2, "restaura escolha pendente, nivel da loja e atualizacoes");
 }
 {
   const heroes = UNITS.filter((u) => u.hero);
@@ -832,7 +834,7 @@ function autoPlay(g: Match): void {
   const gh = new Match(556);
   gh.startRound();
   assert(!gh.shopPool().some((u) => !!u.hero), "sem herois no T1");
-  gh.round = 4;
+  gh.shopLvl = 4;
   assert(gh.shopPool().some((u) => u.id === "hero_vento"), "herois entram na loja a partir do Nv 3");
 }
 {
@@ -859,17 +861,21 @@ console.log("v1.3.0 ok: level-up draft, herois e adjacencia");
   const gn = new Match(seedNoLadina);
   let sawMask = false;
   for (let n = 0; n < 20; n++) {
-    gn.round = 1;
-    gn.startRound();
-    if (gn.levelDraft?.includes("mascara")) sawMask = true;
+    const g = new Match(seedNoLadina + n * 104729);
+    if (makeRules(g.seed).classes.includes("ladina")) continue;
+    g.startRound();
+    g.gold = 20;
+    g.upgradeShop();
+    if (g.levelDraft?.includes("mascara")) sawMask = true;
   }
   assert(!sawMask, "mascara fora do draft sem Ladina");
   let sawMaskOn = false;
   for (let n = 0; n < 60 && !sawMaskOn; n++) {
     const gl = new Match(seedNoLadina + n * 7919);
     if (!makeRules(gl.seed).classes.includes("ladina")) continue;
-    gl.round = 1;
     gl.startRound();
+    gl.gold = 20;
+    gl.upgradeShop();
     if (gl.levelDraft?.includes("mascara")) sawMaskOn = true;
   }
   assert(sawMaskOn, "mascara pode entrar no draft com Ladina ativa");
@@ -1055,7 +1061,7 @@ console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${UNITS.
   ];
   mFuse.shop = ["faisca", null, null, null, null];
   assert(mFuse.canBuy(0) && mFuse.buy(0), "mao cheia permite compra que funde");
-  assert(mFuse.gold === 19 && mFuse.shop[0] === null, "ouro descontado uma vez e slot vendido");
+  assert(mFuse.gold === 17 && mFuse.shop[0] === null, "ouro descontado uma vez e slot vendido");
   assert(mFuse.hand.some((u) => u.unitId === "faisca" && u.stars === 2), "trio funde para 2 estrelas");
   assert(mFuse.items.length === 0, "fusao para 2 estrelas nao da item");
   assert(mFuse.hand.filter((u) => u.unitId === PORTAL_ID).length === 1, "fusao para 2 estrelas cria Portal na mao");
@@ -1074,7 +1080,7 @@ console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${UNITS.
   ];
   mChain.shop = ["faisca", null, null, null, null];
   assert(mChain.canBuy(0) && mChain.buy(0), "mao cheia permite compra que funde ate 3 estrelas");
-  assert(mChain.gold === 19 && mChain.human.field.some((u) => u.unitId === "faisca" && u.stars === 3), "cadeia cria 3 estrelas");
+  assert(mChain.gold === 17 && mChain.human.field.some((u) => u.unitId === "faisca" && u.stars === 3), "cadeia cria 3 estrelas");
   assert(mChain.items.length === 1, "fusao para 3 estrelas da item");
   assert(mChain.portalPending === 1, "portal fica pendente quando a mao segue cheia");
 
@@ -1089,7 +1095,7 @@ console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${UNITS.
   ];
   mPend.shop = ["faisca", null, null, null, null];
   assert(mPend.canBuy(0) && mPend.buy(0), "compra com fusao no campo e mao cheia");
-  assert(mPend.gold === 19 && mPend.shop[0] === null, "compra do portal pendente desconta uma vez");
+  assert(mPend.gold === 17 && mPend.shop[0] === null, "compra do portal pendente desconta uma vez");
   assert(
     mPend.portalPending === 1 && !mPend.hand.some((u) => u.unitId === PORTAL_ID),
     "portal pendente nao entra com a mao cheia",
@@ -1675,3 +1681,149 @@ console.log("v1.3.7.1 ok: cura sem 0❤, sem auto-ataque e painel final coerente
   );
 }
 console.log("v1.3.8 ok: cura no maior HP faltando, palavras-chave e artes sem IDs antigos");
+
+// 16) v1.3.9: economia Arcane (ouro 3->10 sem acumular, carta a 3, upgrade
+// manual com desconto, congelar loja no save, bots e ghosts na mesma economia)
+{
+  // Ouro por rodada: 3, +1 por rodada até o teto de 10.
+  const golds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12].map((r) => goldForRound(r));
+  assert(golds.join(",") === "3,4,5,6,7,8,9,10,10,10", "ouro vai de 3 a 10 por rodada");
+  const mg = new Match(901);
+  mg.startRound();
+  assert(mg.round === 1 && mg.gold === 3, "rodada 1 comeca com 3 de ouro");
+  mg.gold = 37; // sobra da rodada atual
+  mg.startRound();
+  assert(mg.round === 2 && mg.gold === 4, "sobra de ouro nao acumula para a proxima rodada");
+  mg.gold = 10;
+  mg.sell("hand", 0); // não há carta: só confirma que não quebra
+  mg.gold = 4;
+  mg.startRound();
+  assert(mg.gold === 5, "rodada 3 com 5 de ouro, sem acumular");
+
+  // Toda carta da loja custa 3, mesmo carta de nivel alto.
+  const mb = new Match(902);
+  mb.startRound();
+  mb.shop = ["dragao", "faisca", null, null, null];
+  mb.gold = 2;
+  assert(!mb.canBuy(0), "com 2 de ouro nao compra carta de 3");
+  mb.gold = 3;
+  assert(mb.canBuy(0) && mb.buy(0) && mb.gold === 0, "carta de nivel 5 tambem custa 3 de ouro");
+  mb.shop = ["faisca", null, null, null, null];
+  mb.gold = 3;
+  assert(mb.buy(0) && mb.gold === 0 && SHOP_CARD_COST === 3, "carta comum custa 3 de ouro");
+
+  // Custo base do upgrade: 4, 6, 8, 10.
+  assert(
+    UPGRADE_BASE_COST[2] === 4 && UPGRADE_BASE_COST[3] === 6 && UPGRADE_BASE_COST[4] === 8 && UPGRADE_BASE_COST[5] === 10,
+    "custos base do upgrade sao 4, 6, 8 e 10",
+  );
+  // A cada rodada sem subir, cai 1; minimo 0; ao subir, desconto zera.
+  const mu = new Match(903);
+  mu.startRound();
+  assert(mu.shopLevel() === 1 && mu.upgradeCost() === 4, "loja comeca no Nv 1 e upgrade para o Nv 2 custa 4");
+  mu.startRound();
+  assert(mu.upgradeDiscount === 1 && mu.upgradeCost() === 3, "rodada sem subir reduz o upgrade em 1");
+  mu.startRound();
+  mu.startRound();
+  mu.startRound();
+  assert(mu.upgradeCost() === 0, "desconto do upgrade tem minimo 0");
+  mu.gold = 0;
+  assert(mu.canUpgrade() && mu.upgradeShop(), "upgrade fica gratis no custo 0");
+  assert(mu.shopLevel() === 2 && mu.upgradeDiscount === 0 && mu.upgradeCost() === 6, "subir zera o desconto e o proximo nivel custa 6");
+  mu.startRound();
+  assert(mu.upgradeDiscount === 0 && mu.upgradeCost() === 6, "rodada seguinte a subir nao ganha desconto");
+  mu.startRound();
+  assert(mu.upgradeDiscount === 1 && mu.upgradeCost() === 5, "depois volta a cair 1 por rodada sem subir");
+  for (const [lvl, cost] of [[2, 6], [3, 8], [4, 10]] as const) {
+    assert(upgradeCostFor(lvl, 0) === cost, `upgrade do Nv ${lvl} para ${lvl + 1} custa ${cost}`);
+  }
+  assert(upgradeCostFor(5, 0) === Infinity, "Nv 5 nao sobe mais");
+  // Loja nao sobe sozinha com as rodadas.
+  const ma = new Match(904);
+  ma.startRound();
+  ma.startRound();
+  ma.startRound();
+  ma.startRound();
+  assert(ma.round === 4 && ma.shopLevel() === 1, "loja nao sobe sozinha com as rodadas");
+  // Sem ouro suficiente o botao fica bloqueado.
+  ma.gold = 0;
+  assert(ma.upgradeCost() === 1 && !ma.canUpgrade() && !ma.upgradeShop() && ma.shopLevel() === 1, "upgrade bloqueia sem ouro");
+  ma.gold = 1;
+  assert(ma.canUpgrade() && ma.upgradeShop() && ma.gold === 0 && ma.shopLevel() === 2, "com o desconto o upgrade sai pelo custo atual");
+
+  // Congelar: estado vai para o save, slots persistem (inclusive vazios) e
+  // descongelam sozinhos no inicio da rodada seguinte. Reroll descongela.
+  const tf = new Tournament(905, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  tf.startNextRound();
+  const fm = tf.match;
+  fm.shop = ["faisca", "lobo", "asa", null, "broto"];
+  assert(fm.toggleFreeze(0) === true && fm.toggleFreeze(1) === true && fm.toggleFreeze(3) === true, "congela slots da loja");
+  const sf = saveTournamentState(tf);
+  const rf = restoreTournamentState(JSON.parse(JSON.stringify(sf)));
+  assert(
+    !!rf && rf.match.frozen[0] && rf.match.frozen[1] && rf.match.frozen[3] && rf.match.shop.join("|") === fm.shop.join("|"),
+    "estado congelado persiste no save e no reload",
+  );
+  rf!.startNextRound();
+  assert(rf!.match.frozen.every((f) => !f), "slots congelados descongelam sozinhos na rodada seguinte");
+  assert(
+    rf!.match.shop[0] === "faisca" && rf!.match.shop[1] === "lobo" && rf!.match.shop[3] === null,
+    "slots congelados (inclusive vazio) persistem para a proxima rodada",
+  );
+  const fr = new Match(906);
+  fr.startRound();
+  fr.shop = ["faisca", "lobo", "asa", "broto", "pedrinha"];
+  fr.toggleFreeze(0);
+  fr.toggleFreeze(2);
+  fr.gold = 5;
+  assert(fr.refresh() && fr.frozen.every((f) => !f), "reroll descongela a loja");
+
+  // Save antigo sem os campos novos restaura sem quebrar.
+  const oldSt: any = JSON.parse(JSON.stringify(sf));
+  delete oldSt.match.shopLvl;
+  delete oldSt.match.upgradeDiscount;
+  delete oldSt.match.upgradedThisRound;
+  delete oldSt.match.frozen;
+  const rold = restoreTournamentState(oldSt);
+  assert(!!rold && rold.match.shopLevel() >= 1 && rold.match.frozen.every((f) => !f), "save antigo sem campos novos restaura");
+
+  // Bots jogam a mesma economia: ouro da rodada, carta a 3, upgrade manual.
+  const botEcon = { level: 1, discount: 0 };
+  let botUid = 1;
+  const bt1 = botTeamFor(1, undefined, [], () => 0.4, () => botUid++, undefined, starterDeck(), botEcon);
+  assert(bt1.length === 1 && botEcon.level === 1 && botEcon.discount === 1, "robo rodada 1 compra 1 carta com 3 de ouro");
+  const botEcon2 = { level: 1, discount: 5 };
+  let botUid2 = 1;
+  const bt2 = botTeamFor(5, undefined, [], () => 0.9, () => botUid2++, undefined, starterDeck(), botEcon2);
+  assert(botEcon2.level >= 2 && botEcon2.discount === 0, "robo sobe a loja manualmente quando vale a pena");
+  assert(bt2.length >= 1, "robo ainda compra cartas depois de subir a loja");
+
+  // Ghost antigo nao passa do teto da economia nova nas rodadas iniciais.
+  const oldGhost = sanitizeTeam([
+    { unitId: "muralha", stars: 3 },
+    { unitId: "paladino", stars: 3 },
+    { unitId: "cometa", stars: 3 },
+  ]);
+  const cappedEarly = capGhostTeam(oldGhost, 1);
+  assert(cappedEarly.length === maxGhostUnitsForRound(1) && cappedEarly.every((u) => u.stars === 1), "ghost antigo limitado na rodada 1");
+  assert(maxGhostUnitsForRound(1) <= 1 && maxGhostStarsForRound(1) === 1, "teto da rodada 1 e 1 unidade comum");
+  assert(maxGhostStarsForRound(3) === 2 && maxGhostStarsForRound(8) >= 2, "estrelas do ghost liberam com as rodadas");
+
+  // Simulacao de torneio com a economia nova, sem forcar ouro, termina sem travar.
+  for (const seed of [271, 272, 273, 274]) {
+    const tt = new Tournament(seed, { nickname: "Teste", avatar: "🦊", level: 1 }, starterDeck());
+    tt.startNextRound();
+    let guard = 0;
+    let goldOk = true;
+    while (!tt.finished && guard++ < 200) {
+      if (tt.match.gold > 10) goldOk = false;
+      autoPlay(tt.match);
+      tt.resolveHumanFight();
+      if (!tt.finished) tt.startNextRound();
+    }
+    assert(tt.finished, `torneio com economia nova termina sem travar (seed ${seed})`);
+    assert(goldOk, "ouro do torneio nunca passa do teto de 10");
+    assert(tt.entrants.every((e) => e.human || (e.botLevel ?? 1) >= 1), "robos guardam nivel de loja");
+  }
+}
+console.log("v1.3.9 ok: ouro 3->10, carta a 3, upgrade manual com desconto, congelar no save e botoes");

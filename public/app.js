@@ -1127,22 +1127,30 @@ var HAND_SIZE = 7;
 var SHOP_SIZE = 5;
 var SELL_GOLD = 1;
 var REFRESH_COST = 1;
+var SHOP_CARD_COST = 3;
+var UPGRADE_BASE_COST = { 2: 4, 3: 6, 4: 8, 5: 10 };
 var PORTAL_ID = "portal";
 function sellGoldFor(stars) {
   return stars >= 3 ? 9 : stars === 2 ? 3 : SELL_GOLD;
 }
 function goldForRound(round) {
   if (round <= 1)
-    return 5;
-  return Math.min(12, 2 + round);
+    return 3;
+  return Math.min(10, 2 + round);
 }
 function refreshCostFor(_round) {
   return REFRESH_COST;
 }
-function maxRefreshesFor(round) {
-  return round <= 1 ? 2 : Infinity;
+function maxRefreshesFor(_round) {
+  return Infinity;
 }
-function shopLevel(round) {
+function upgradeCostFor(level, discount) {
+  if (level >= 5)
+    return Infinity;
+  const base = UPGRADE_BASE_COST[level + 1] ?? 0;
+  return Math.max(0, base - Math.max(0, discount));
+}
+function legacyShopLevel(round) {
   if (round <= 1)
     return 1;
   if (round <= 3)
@@ -1177,6 +1185,10 @@ class Match {
   rules;
   deck;
   refreshesThisRound = 0;
+  shopLvl = 1;
+  upgradeDiscount = 0;
+  upgradedThisRound = false;
+  frozen = Array.from({ length: SHOP_SIZE }, () => false);
   playedThisRound = new Set;
   levelDraft = null;
   portalPending = 0;
@@ -1207,7 +1219,9 @@ class Match {
         alive: true,
         placement: 0,
         field: [],
-        favClass: CLASSES[Math.floor(this.rand() * CLASSES.length)].id
+        favClass: CLASSES[Math.floor(this.rand() * CLASSES.length)].id,
+        botLevel: 1,
+        botDiscount: 0
       });
     }
   }
@@ -1218,10 +1232,37 @@ class Match {
     return refreshCostFor(this.round);
   }
   canRefresh() {
-    return this.gold >= this.refreshCost() && this.refreshesThisRound < maxRefreshesFor(this.round);
+    return this.gold >= this.refreshCost();
   }
   maxRefreshes() {
     return maxRefreshesFor(this.round);
+  }
+  upgradeCost() {
+    return upgradeCostFor(this.shopLvl, this.upgradeDiscount);
+  }
+  canUpgrade() {
+    return this.shopLvl < 5 && this.gold >= this.upgradeCost();
+  }
+  upgradeShop() {
+    if (this.shopLvl >= 5 || this.gold < this.upgradeCost())
+      return false;
+    const cost = this.upgradeCost();
+    this.gold -= cost;
+    this.shopLvl++;
+    this.upgradeDiscount = 0;
+    this.upgradedThisRound = true;
+    if (!this.levelDraft) {
+      const pool = ITEMS.filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina")).map((it) => it.id);
+      shuffle(pool, this.rand);
+      this.levelDraft = pool.slice(0, 3);
+    }
+    return true;
+  }
+  toggleFreeze(index) {
+    if (index < 0 || index >= SHOP_SIZE)
+      return false;
+    this.frozen[index] = !this.frozen[index];
+    return this.frozen[index];
   }
   chooseLevelItem(itemId) {
     if (!this.levelDraft)
@@ -1234,10 +1275,10 @@ class Match {
     return true;
   }
   shopLevel() {
-    return shopLevel(this.round);
+    return this.shopLvl;
   }
-  allowedCosts(round) {
-    const max = shopLevel(round);
+  allowedCosts(_round) {
+    const max = this.shopLvl;
     return Array.from({ length: max }, (_, i) => i + 1);
   }
   shopPool() {
@@ -1249,13 +1290,13 @@ class Match {
       if (fromDeck.length > 0)
         base = fromDeck;
     }
-    const lvl = shopLevel(this.round);
+    const lvl = this.shopLvl;
     const heroes = UNITS.filter((u) => !!u.hero && u.cost <= lvl);
     const ids = new Set(base.map((u) => u.id));
     return [...base, ...heroes.filter((h) => !ids.has(h.id))];
   }
   rollShop() {
-    const weights = SHOP_WEIGHTS[shopLevel(this.round)] ?? [1];
+    const weights = SHOP_WEIGHTS[this.shopLvl] ?? [1];
     const pool = this.shopPool();
     const out = [];
     for (let n = 0;n < SHOP_SIZE; n++) {
@@ -1279,25 +1320,27 @@ class Match {
     return out;
   }
   startRound() {
-    const prevLevel = shopLevel(this.round);
+    if (this.round > 0 && !this.upgradedThisRound)
+      this.upgradeDiscount = Math.min(99, this.upgradeDiscount + 1);
+    this.upgradedThisRound = false;
+    const oldShop = this.shop;
+    const oldFrozen = this.frozen;
     this.round++;
-    const newLevel = shopLevel(this.round);
     this.gold = this.goldForRound(this.round);
     this.refreshesThisRound = 0;
     this.playedThisRound.clear();
-    this.shop = this.rollShop();
-    if (newLevel > prevLevel) {
-      const pool = ITEMS.filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina")).map((it) => it.id);
-      shuffle(pool, this.rand);
-      this.levelDraft = pool.slice(0, 3);
-    } else {
-      this.levelDraft = null;
-    }
+    const rolled = this.rollShop();
+    this.shop = rolled.map((id, i) => oldFrozen[i] ? oldShop[i] ?? null : id);
+    this.frozen = Array.from({ length: SHOP_SIZE }, () => false);
     this.portalOffer = null;
     this.flushPortals();
     for (const p of this.players) {
-      if (!p.human && p.alive)
-        p.field = this.botTeam(p.favClass, p.field);
+      if (!p.human && p.alive) {
+        const econ = { level: p.botLevel ?? 1, discount: p.botDiscount ?? 0 };
+        p.field = this.botTeam(p.favClass, p.field, econ);
+        p.botLevel = econ.level;
+        p.botDiscount = econ.discount;
+      }
     }
   }
   refresh() {
@@ -1307,6 +1350,7 @@ class Match {
     this.gold -= cost;
     this.refreshesThisRound++;
     this.shop = this.rollShop();
+    this.frozen = Array.from({ length: SHOP_SIZE }, () => false);
     return true;
   }
   copiesOf(unitId, stars) {
@@ -1322,8 +1366,7 @@ class Match {
     const id = this.shop[index];
     if (!id)
       return false;
-    const def = UNIT_BY_ID[id];
-    if (def.cost > this.gold)
+    if (this.gold < SHOP_CARD_COST)
       return false;
     if (this.hand.length < HAND_SIZE)
       return true;
@@ -1333,8 +1376,7 @@ class Match {
     if (!this.canBuy(index))
       return false;
     const id = this.shop[index];
-    const def = UNIT_BY_ID[id];
-    this.gold -= def.cost;
+    this.gold -= SHOP_CARD_COST;
     this.shop[index] = null;
     this.hand.push({ uid: this.nextUid++, unitId: id, stars: 1 });
     this.mergeHuman();
@@ -1431,7 +1473,7 @@ class Match {
     return true;
   }
   rollPortalChoices() {
-    const level = shopLevel(this.round);
+    const level = this.shopLvl;
     const weights = SHOP_WEIGHTS[level] ?? [1];
     const pool = this.shopPool().filter((u) => u.cost <= level);
     const choices = [];
@@ -1570,8 +1612,8 @@ class Match {
     this.items.splice(itemIdx, 1);
     return true;
   }
-  botTeam(fav, base = []) {
-    return botTeamFor(this.round, fav, base, this.rand, () => this.nextUid++, this.rules);
+  botTeam(fav, base = [], econ = { level: 1, discount: 0 }) {
+    return botTeamFor(this.round, fav, base, this.rand, () => this.nextUid++, this.rules, null, econ);
   }
   applyDamage(p, dmg) {
     if (dmg <= 0)
@@ -1688,26 +1730,39 @@ function botDeckFor(rules, fav, rand) {
   }
   return deck;
 }
-function botTeamFor(round, fav, base, rand, nextUid, rules, deck) {
+function botTeamFor(round, fav, base, rand, nextUid, rules, deck, econ) {
+  let level = Math.max(1, Math.min(5, econ?.level ?? 1));
+  let discount = Math.max(0, econ?.discount ?? 0);
   let budget = goldForRound(round);
-  const maxCost = shopLevel(round);
+  let upgraded = false;
+  if (level < 5) {
+    const cost = upgradeCostFor(level, discount);
+    const left = budget - cost;
+    const want = left >= SHOP_CARD_COST && (cost <= 2 || left >= SHOP_CARD_COST * 2 || rand() < 0.5);
+    if (want) {
+      budget -= cost;
+      level++;
+      discount = 0;
+      upgraded = true;
+    } else {
+      discount = Math.min(99, discount + 1);
+    }
+  } else {
+    discount = 0;
+  }
   const allowed = rules ? unitsForRules(rules) : UNITS;
   const deckSet = deck && deck.length > 0 ? new Set(deck) : null;
   const fromDeck = deckSet ? allowed.filter((u) => deckSet.has(u.id)) : allowed;
-  const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= maxCost);
-  const early = round <= 3;
+  const poolAll = (fromDeck.length > 0 ? fromDeck : allowed).filter((u) => u.cost <= level);
   let team = [...base].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, 4);
   let guard = 0;
   let buys = 0;
-  while (budget > 0 && guard++ < 40 && buys < 8) {
-    const affordable = poolAll.filter((u) => u.cost <= budget);
-    if (affordable.length === 0)
-      break;
-    const dupPool = affordable.filter((u) => team.some((t) => t.unitId === u.id && t.stars < 3));
-    const favPool = fav ? affordable.filter((u) => u.cls === fav) : [];
+  while (budget >= SHOP_CARD_COST && guard++ < 40 && buys < 8 && poolAll.length > 0) {
+    const dupPool = poolAll.filter((u) => team.some((t) => t.unitId === u.id && t.stars < 3));
+    const favPool = fav ? poolAll.filter((u) => u.cls === fav) : [];
     const roll = rand();
-    let pool = affordable;
-    if (!early && dupPool.length > 0 && roll < 0.35)
+    let pool = poolAll;
+    if (dupPool.length > 0 && roll < 0.35)
       pool = dupPool;
     else if (favPool.length > 0 && roll < 0.75)
       pool = favPool;
@@ -1716,21 +1771,21 @@ function botTeamFor(round, fav, base, rand, nextUid, rules, deck) {
     const tier = preferStrong ? pool.filter((u) => u.cost === topCost) : pool;
     const pick = tier[Math.floor(rand() * tier.length)];
     team.push({ uid: nextUid(), unitId: pick.id, stars: 1 });
-    if (!early)
-      team = mergeTeam(team);
-    budget -= pick.cost;
+    team = mergeTeam(team);
+    budget -= SHOP_CARD_COST;
     buys++;
   }
-  if (!early)
-    team = mergeTeam(team);
-  const maxUnits = early ? Math.min(FIELD_SIZE, 3 + round) : FIELD_SIZE;
-  while (team.length > maxUnits) {
+  while (team.length > FIELD_SIZE) {
     let wi = 0;
     for (let k = 1;k < team.length; k++) {
       if (unitPower(team[k]) < unitPower(team[wi]))
         wi = k;
     }
     team.splice(wi, 1);
+  }
+  if (econ) {
+    econ.level = level;
+    econ.discount = discount;
   }
   return team;
 }
@@ -1839,6 +1894,41 @@ function validateDeck(deck, collection) {
     }
   }
   return null;
+}
+
+// src/ghosts.ts
+var MAX_GHOST_UNITS = 6;
+var TEAM_TTL_DAYS = 7;
+var TEAM_TTL_MS = TEAM_TTL_DAYS * 24 * 60 * 60 * 1000;
+function cumulativeGoldForRound(round) {
+  let total = 0;
+  for (let r = 1;r <= round; r++)
+    total += goldForRound(r);
+  return total;
+}
+function maxGhostUnitsForRound(round) {
+  const buys = Math.floor(cumulativeGoldForRound(Math.max(1, round)) / SHOP_CARD_COST);
+  return Math.max(1, Math.min(MAX_GHOST_UNITS, buys));
+}
+function maxGhostStarsForRound(round) {
+  const gold = cumulativeGoldForRound(Math.max(1, round));
+  if (gold >= SHOP_CARD_COST * 9)
+    return 3;
+  if (gold >= SHOP_CARD_COST * 3)
+    return 2;
+  return 1;
+}
+function capGhostTeam(team, round) {
+  const maxUnits = maxGhostUnitsForRound(round);
+  const maxStars = maxGhostStarsForRound(round);
+  const keepItems = maxStars >= 3;
+  return [...team].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, maxUnits).map((u, i) => {
+    const stars = Math.min(u.stars, maxStars);
+    const out = { uid: i + 1, unitId: u.unitId, stars };
+    if (keepItems && u.items && u.items.length > 0)
+      out.items = [...u.items];
+    return out;
+  });
 }
 
 // src/tournament.ts
@@ -1993,12 +2083,15 @@ class Tournament {
       return false;
     if (ghost.round !== this.match.round)
       return false;
+    const team = capGhostTeam(ghost.team, ghost.round);
+    if (team.length === 0)
+      return false;
     opp.ghost = {
       nickname: String(ghost.nickname ?? "Jogador").slice(0, 16) || "Jogador",
       avatar: typeof ghost.avatar === "string" && ghost.avatar ? ghost.avatar : "\uD83E\uDD8A",
       level: Math.max(1, Math.min(99, Math.floor(Number(ghost.level) || 1))),
       round: this.match.round,
-      team: ghost.team
+      team
     };
     return true;
   }
@@ -2020,7 +2113,10 @@ class Tournament {
         continue;
       if (this.phase === "vidas" && !e.alive)
         continue;
-      e.team = botTeamFor(r, e.favClass, e.team, this.rand, () => this.nextUid++, this.match.rules, e.botDeck);
+      const econ = { level: e.botLevel ?? 1, discount: e.botDiscount ?? 0 };
+      e.team = botTeamFor(r, e.favClass, e.team, this.rand, () => this.nextUid++, this.match.rules, e.botDeck, econ);
+      e.botLevel = econ.level;
+      e.botDiscount = econ.discount;
     }
     if (this.phase === "grupos") {
       this.groupRound++;
@@ -2272,6 +2368,10 @@ function saveTournamentState(t) {
       nextUid: t.match.nextUid,
       deck: t.match.deck ? [...t.match.deck] : null,
       refreshes: t.match.refreshesThisRound,
+      shopLvl: t.match.shopLvl,
+      upgradeDiscount: t.match.upgradeDiscount,
+      upgradedThisRound: t.match.upgradedThisRound,
+      frozen: [...t.match.frozen],
       levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
       portalPending: t.match.portalPending,
       portalOffer: t.match.portalOffer ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] } : null,
@@ -2285,6 +2385,8 @@ function saveTournamentState(t) {
       human: e.human,
       favClass: e.favClass,
       botDeck: e.botDeck ? [...e.botDeck] : undefined,
+      botLevel: e.botLevel,
+      botDiscount: e.botDiscount,
       team: copyUnits(e.team),
       group: e.group,
       points: e.points,
@@ -2446,6 +2548,8 @@ function restoreTournamentState(raw) {
     if (Array.isArray(e.botDeck)) {
       entrant.botDeck = e.botDeck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
     }
+    entrant.botLevel = intIn(e.botLevel, 1, 5) ?? legacyShopLevel(round);
+    entrant.botDiscount = intIn(e.botDiscount, 0, 99) ?? 0;
     entrants.push(entrant);
   }
   const human = entrants.find((e) => e.human);
@@ -2524,6 +2628,10 @@ function restoreTournamentState(raw) {
   t.match.nextUid = matchNextUid;
   t.match.deck = deck;
   t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
+  t.match.shopLvl = intIn(m.shopLvl, 1, 5) ?? legacyShopLevel(round);
+  t.match.upgradeDiscount = intIn(m.upgradeDiscount, 0, 99) ?? 0;
+  t.match.upgradedThisRound = m.upgradedThisRound === true;
+  t.match.frozen = Array.from({ length: SHOP_SIZE }, (_, i) => Array.isArray(m.frozen) && m.frozen[i] === true);
   t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
   t.match.portalOffer = null;
   t.match.portalChoices = new Map;
@@ -2589,7 +2697,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.8";
+var APP_VERSION = "1.3.9";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3154,8 +3262,9 @@ function tryBuy(i) {
     return;
   }
   const id = match.shop[i];
-  const full = !!id && match.hand.length >= HAND_SIZE && match.gold >= UNIT_BY_ID[id].cost;
-  gameMsg = full ? "Mão cheia — venda ou posicione uma carta" : "";
+  const poor = !!id && match.gold < SHOP_CARD_COST;
+  const full = !!id && !poor && match.hand.length >= HAND_SIZE;
+  gameMsg = poor ? `Ouro insuficiente: cada carta custa \uD83E\uDE99${SHOP_CARD_COST}` : full ? "Mão cheia — venda ou posicione uma carta" : "";
   render();
 }
 async function backToHome() {
@@ -3310,7 +3419,7 @@ function headerHtml() {
       ${acc ? `<span class="pill pill-user">${acc.avatar} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
       ${phasePill}
       <span class="pill">Rodada <b>${match.round}</b></span>
-      <span class="pill">Loja Nv <b>${shopLevel(match.round)}</b></span>
+      <span class="pill">Loja Nv <b>${match.shopLevel()}</b></span>
       <span class="pill pill-gold">\uD83E\uDE99 <b>${match.gold}</b></span>
     </div>
   </header>`;
@@ -3362,19 +3471,26 @@ function tournamentHtml() {
 }
 function shopCardHtml(i) {
   const id = match.shop[i];
-  if (!id)
-    return `<div class="card empty"><span class="empty-txt">vendido</span></div>`;
+  const frozen = !!match.frozen[i];
+  const freezeBtn = `<button class="btn tiny" data-act="freeze" data-i="${i}">${frozen ? "\uD83D\uDD25 Descongelar" : "\uD83E\uDDCA Congelar"}</button>`;
+  if (!id) {
+    return `<div class="card empty${frozen ? " frozen" : ""}">
+      <span class="empty-txt">${frozen ? "vendido · congelado" : "vendido"}</span>
+      ${freezeBtn}
+    </div>`;
+  }
   const def = UNIT_BY_ID[id];
-  const canAfford = match.gold >= def.cost;
-  return `<div class="card draggable rar-${def.rarity}" draggable="true" data-drag="shop" data-i="${i}">
+  const canAfford = match.gold >= SHOP_CARD_COST;
+  return `<div class="card draggable rar-${def.rarity}${frozen ? " frozen" : ""}" draggable="true" data-drag="shop" data-i="${i}">
     ${artHtml(id, def.icon, def.art)}
-    <div class="cname">${def.name}</div>
+    <div class="cname">${def.name}${frozen ? " \uD83E\uDDCA" : ""}</div>
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
     ${abilityDescHtml(def)}
-    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar \uD83E\uDE99${def.cost}</button>
+    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar \uD83E\uDE99${SHOP_CARD_COST}</button>
+    ${freezeBtn}
   </div>`;
 }
 function fieldHtml() {
@@ -3512,9 +3628,9 @@ function helperHtml() {
     <section class="panel">
       <h2>Como jogar</h2>
       <ol>
-        <li>Você começa a rodada 1 com \uD83E\uDE99${goldForRound(1)}. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
-        <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
-        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
+        <li>Você começa a rodada 1 com \uD83E\uDE99${goldForRound(1)}. O ouro é da rodada: a rodada 1 dá \uD83E\uDE993, cada rodada seguinte dá +\uD83E\uDE991 até o teto de \uD83E\uDE9910, e a sobra <b>não acumula</b> para a próxima. Vendas e bônus da rodada somam normalmente. Compre cartas na loja (só aparecem cartas do seu deck liberadas pelas regras da partida). A carta vai para a <b>mão</b>.</li>
+        <li>Toda carta da loja custa \uD83E\uDE99${SHOP_CARD_COST}, qualquer que seja o nível da carta. A loja <b>não sobe sozinha</b>: use o botão <b>Subir loja</b> (Nv 2 = \uD83E\uDE994, Nv 3 = \uD83E\uDE996, Nv 4 = \uD83E\uDE998, Nv 5 = \uD83E\uDE9910). A cada rodada sem subir, o custo do próximo upgrade cai \uD83E\uDE991, até \uD83E\uDE990; ao subir, o desconto zera para o próximo nível. <b>Loja Nv 1</b> só tem cartas Nv 1; <b>Nv 2</b> mistura Nv 1 e Nv 2; assim até o Nv 5. Ao subir de nível, você escolhe 1 entre 3 itens.</li>
+        <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras, custa \uD83E\uDE99${REFRESH_COST} e não tem limite por rodada. Ele também descongela a loja. Use <b>Congelar</b> em um espaço da loja para guardar a carta (ou o espaço vendido/vazio) para a próxima rodada; slots congelados descongelam sozinhos no início da rodada seguinte.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: \uD83C\uDFAD <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</li>
         <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
@@ -3550,7 +3666,7 @@ function levelDraftHtml() {
       </button>`;
   }).join("");
   return `<div class="overlay"><div class="overlay-card level-draft">
-    <h1>Loja subiu para o nível ${shopLevel(match.round)}!</h1>
+    <h1>Loja subiu para o nível ${match.shopLevel()}!</h1>
     <p>Escolha 1 item para guardar.</p>
     <div class="draft-row">${cards}</div>
   </div></div>`;
@@ -3579,21 +3695,25 @@ function portalOfferHtml() {
   </div></div>`;
 }
 function recruitHtml() {
-  const limit = match.maxRefreshes();
   const canRefresh = match.canRefresh();
-  const limitTxt = Number.isFinite(limit) ? ` (${match.refreshesThisRound}/${limit} nesta rodada)` : "";
+  const upgCost = match.upgradeCost();
+  const maxLvl = match.shopLevel() >= 5;
+  const canUpg = match.canUpgrade();
+  const upgTxt = maxLvl ? "Loja no nível máximo" : `Subir loja \uD83E\uDE99${upgCost}${match.upgradeDiscount > 0 ? ` (base \uD83E\uDE99${UPGRADE_BASE_COST[match.shopLevel() + 1]} - desconto \uD83E\uDE99${match.upgradeDiscount})` : ""}`;
   return `${headerHtml()}
   ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
         ${opponentBarHtml()}
-        <h2>Loja <small>Loja Nv ${shopLevel(match.round)} · cartas até Nv ${shopLevel(match.round)} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
+        <h2>Loja <small>Loja Nv ${match.shopLevel()} · cartas até Nv ${match.shopLevel()} · cada carta custa \uD83E\uDE99${SHOP_CARD_COST} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
         <div class="shop-x">
-          <span class="pill pill-gold shop-gold">\uD83E\uDE99 <b>${match.gold}</b> ouro</span>
-          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras. Custa \uD83E\uDE99${match.refreshCost()}.${limitTxt}">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}${limitTxt}</button>
+          <span class="pill pill-gold shop-gold">\uD83E\uDE99 <b>${match.gold}</b> ouro da rodada</span>
+          <button class="btn" data-act="upgrade-shop" ${canUpg ? "" : "disabled"} title="Sobe a loja 1 nível. O custo cai \uD83E\uDE991 a cada rodada sem subir (mínimo \uD83E\uDE990) e zera o desconto ao subir.">${upgTxt}</button>
+          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras e descongela a loja. Custa \uD83E\uDE99${match.refreshCost()}.">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}</button>
         </div>
         ${gameMsg ? `<div class="msg err">${esc(gameMsg)}</div>` : ""}
+        ${match.gold < SHOP_CARD_COST && match.shop.some((id) => !!id) ? `<div class="msg err">Ouro insuficiente: cada carta custa \uD83E\uDE99${SHOP_CARD_COST}.</div>` : ""}
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
@@ -4428,6 +4548,21 @@ document.addEventListener("click", (ev) => {
         commit();
       } else
         render();
+      break;
+    case "upgrade-shop":
+      if (match.upgradeShop()) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else {
+        gameMsg = match.shopLevel() >= 5 ? "Loja já está no nível máximo" : "Ouro insuficiente para subir a loja";
+        render();
+      }
+      break;
+    case "freeze":
+      if (match.toggleFreeze(i))
+        gameMsg = "";
+      commit();
       break;
     case "pick-level-item":
       if (match.chooseLevelItem(el.dataset.v ?? "")) {

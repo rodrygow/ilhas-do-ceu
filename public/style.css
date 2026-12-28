@@ -1668,6 +1668,12 @@ button.item-card {
   text-align: left;
 }
 
+/* v1.3.9: loja congelada */
+.card.frozen {
+  outline: 2px solid #7dd3fc;
+  outline-offset: -2px;
+}
+
 /* v1.3.7: descrição das habilidades das cartas */
 .ability-desc {
   font-size: 9.5px;

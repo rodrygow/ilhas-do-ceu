@@ -1,11 +1,12 @@
 // Partida: jogador humano, 7 robôs, loja, mão, campo, itens, ouro, corações e rodadas.
 
-import { UNITS, UNIT_BY_ID } from "./catalog";
+import { TOKEN_IDS, UNITS, UNIT_BY_ID } from "./catalog";
 import {
   CLASSES,
   ITEMS,
   canEquip,
   itemRewardFor,
+  makeFighter,
   makeRules,
   mergeTeam,
   rng,
@@ -107,6 +108,7 @@ export class Match {
   rules: MatchRules; // 3 classes, 3 raças e 1 neutra desta partida
   deck: string[] | null; // deck do jogador (fonte da loja); null = todas as cartas liberadas
   refreshesThisRound = 0; // atualizações feitas nesta rodada (ver maxRefreshesFor)
+  playedThisRound = new Set<number>(); // uids que já dispararam Ao Jogar nesta rodada
   levelDraft: ItemId[] | null = null; // escolha de item pendente ao subir o nível da loja
   portalPending = 0; // Portais esperando espaço na mão
   portalOffer: { uid: number; choices: string[] } | null = null; // escolha do Portal aberta
@@ -234,6 +236,7 @@ export class Match {
     const newLevel = shopLevel(this.round);
     this.gold = this.goldForRound(this.round);
     this.refreshesThisRound = 0;
+    this.playedThisRound.clear();
     this.shop = this.rollShop();
     if (newLevel > prevLevel) {
       // Máscara só entra na escolha se a classe Ladina estiver ativa na partida.
@@ -321,6 +324,7 @@ export class Match {
       for (const e of entries) {
         if (e.inst.stars >= 3) continue;
         if (e.inst.unitId === PORTAL_ID) continue; // Portal nunca funde nem vira estrela
+        if (TOKEN_IDS.has(e.inst.unitId)) continue; // ficha invocada nunca funde
         const key = `${e.inst.unitId}:${e.inst.stars}`;
         const list = groups.get(key) ?? [];
         list.push(e);
@@ -352,7 +356,7 @@ export class Match {
   sell(where: "hand" | "field", index: number): boolean {
     const arr = where === "hand" ? this.hand : this.human.field;
     const inst = arr[index];
-    if (!inst || inst.unitId === PORTAL_ID) return false;
+    if (!inst || inst.unitId === PORTAL_ID || TOKEN_IDS.has(inst.unitId)) return false;
     arr.splice(index, 1);
     this.gold += sellGoldFor(inst.stars);
     this.flushPortals();
@@ -443,13 +447,56 @@ export class Match {
       if (!other) return false;
       this.human.field[slot] = inst;
       this.hand[handIdx] = other;
+      this.triggerOnPlay(inst);
       return true;
     }
     this.hand.splice(handIdx, 1);
     const at = Math.max(0, Math.min(slot, this.human.field.length));
     this.human.field.splice(at, 0, inst);
     this.flushPortals();
+    this.triggerOnPlay(inst);
     return true;
+  }
+
+  // Aliado do campo com menor HP atual (para o Ao Jogar do Escudeiro).
+  private lowestHpAlly(): UnitInst | null {
+    let best: UnitInst | null = null;
+    let bestHp = Infinity;
+    for (const u of this.human.field) {
+      const f = makeFighter(u);
+      if (f.hp < bestHp) {
+        bestHp = f.hp;
+        best = u;
+      }
+    }
+    return best;
+  }
+
+  // Ao Jogar: só dispara quando a carta sai da mão para o campo na preparação,
+  // uma vez por rodada por carta. Tirar e pôr de novo não redispara.
+  private triggerOnPlay(inst: UnitInst): void {
+    if (this.playedThisRound.has(inst.uid)) return;
+    const def = UNIT_BY_ID[inst.unitId];
+    if (!def) return;
+    const invocaJogando = !!def.invocar && def.invocar.trigger === "jogar";
+    if (!def.aoJogar && !invocaJogando) return;
+    this.playedThisRound.add(inst.uid);
+    if (def.aoJogar === "gatuno") {
+      inst.atkBuff = (inst.atkBuff ?? 0) + 1;
+    } else if (def.aoJogar === "escudeiro") {
+      const ally = this.lowestHpAlly();
+      if (ally) {
+        const items = ally.items ?? [];
+        if (!items.includes("escudo")) ally.items = [...items, "escudo"];
+      }
+    } else if (def.aoJogar === "faisca") {
+      inst.startDamage = 1;
+    }
+    if (invocaJogando && def.invocar) {
+      if (this.human.field.length < FIELD_SIZE) {
+        this.human.field.push({ uid: this.nextUid++, unitId: def.invocar.unitId, stars: inst.stars });
+      }
+    }
   }
 
   // Arrastar uma carta do campo para outro espaço: muda a ordem de ataque.
@@ -466,7 +513,7 @@ export class Match {
   moveFieldToHand(from: number): boolean {
     if (this.hand.length >= HAND_SIZE) return false;
     const inst = this.human.field[from];
-    if (!inst) return false;
+    if (!inst || TOKEN_IDS.has(inst.unitId)) return false; // ficha não vai para a mão
     this.human.field.splice(from, 1);
     this.hand.push(inst);
     return true;
@@ -531,6 +578,9 @@ export class Match {
     for (const pr of pairs) {
       const battleSeed = Math.floor(this.rand() * 0xffffffff) >>> 0;
       const res = simulate(pr.a.field, pr.b.field, battleSeed, this.round);
+      if (pr.a === this.human) {
+        for (const u of this.human.field) if (u.startDamage) u.startDamage = 0;
+      }
 
       if (pr.a === this.human) {
         const label = pr.ghost ? `${pr.b.name} (cópia)` : pr.b.name;

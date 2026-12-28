@@ -4,7 +4,7 @@
 
 import { UNITS, UNIT_BY_ID } from "./catalog";
 
-export type Keyword = "provocar" | "rajada" | "vampiro" | "escudo" | "reviver" | "ultimo_suspiro";
+export type Keyword = "provocar" | "rajada" | "vampiro" | "escudo" | "reviver" | "ultimo_suspiro" | "furtivo";
 
 export type ClassId = "ladina" | "guardiao" | "feiticeira" | "fera";
 
@@ -33,6 +33,20 @@ export interface HeroDef {
   text: string;
 }
 
+export interface CuraDef {
+  inicio?: number; // cura no início do combate
+  ataque?: number; // cura ao atacar
+}
+
+export interface InvocarDef {
+  trigger: "morte" | "jogar";
+  unitId: string; // id da ficha em TOKEN_UNITS
+  atk: number;
+  hp: number;
+}
+
+export type OnPlayAbility = "gatuno" | "escudeiro" | "faisca";
+
 export interface UnitDef {
   id: string;
   name: string;
@@ -46,6 +60,9 @@ export interface UnitDef {
   icon: string; // emoji provisório; a arte em assets/units/<id>.png|jpg|webp substitui
   art?: string; // id do arquivo de arte em assets/units (padrão = id da carta)
   hero?: HeroDef; // herói: carta neutra com 1 habilidade
+  cura?: CuraDef;
+  invocar?: InvocarDef;
+  aoJogar?: OnPlayAbility;
 }
 
 export const KEYWORD_TEXT: Record<Keyword, string> = {
@@ -55,6 +72,7 @@ export const KEYWORD_TEXT: Record<Keyword, string> = {
   escudo: "Escudo — ignora o primeiro dano.",
   reviver: "Reviver — ao cair, volta com 1❤ uma vez.",
   ultimo_suspiro: "Último suspiro — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório.",
+  furtivo: "Furtivo — não pode ser alvo de ataques enquanto houver outro aliado visível vivo; perde o Furtivo ao atacar. Se todos os aliados estiverem furtivos, podem ser alvos.",
 };
 
 export const KEYWORD_NAME: Record<Keyword, string> = {
@@ -64,6 +82,7 @@ export const KEYWORD_NAME: Record<Keyword, string> = {
   escudo: "Escudo",
   reviver: "Reviver",
   ultimo_suspiro: "Último suspiro",
+  furtivo: "Furtivo",
 };
 
 // ---------- adjacência do campo (pronta para efeitos futuros) ----------
@@ -108,6 +127,8 @@ export interface UnitInst {
   unitId: string;
   stars: 1 | 2 | 3;
   items?: ItemId[];
+  atkBuff?: number; // bônus permanente de ⚔ na partida (Ao Jogar do Gatuno)
+  startDamage?: number; // dano pendente no início do próximo combate (Ao Jogar da Faísca)
 }
 
 export function statsFor(def: UnitDef, stars: number): { atk: number; hp: number } {
@@ -189,29 +210,29 @@ export interface RaceDef extends SynergyDef {
 export const CLASSES: ClassDef[] = [
   {
     id: "ladina",
-    name: "Ladina",
+    name: "Sombra",
     icon: "🗡️",
     tiers: [
-      { need: 2, text: "Ladinas ganham +2⚔", atk: 2 },
-      { need: 4, text: "Ladinas ganham +4⚔", atk: 4 },
+      { need: 2, text: "Sombras ganham +2⚔", atk: 2 },
+      { need: 4, text: "Sombras ganham +4⚔", atk: 4 },
     ],
   },
   {
     id: "guardiao",
-    name: "Guardião",
+    name: "Guarda",
     icon: "🛡️",
     tiers: [
-      { need: 2, text: "Guardiões ganham +4❤", hp: 4 },
-      { need: 4, text: "Guardiões ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] },
+      { need: 2, text: "Guardas ganham +4❤", hp: 4 },
+      { need: 4, text: "Guardas ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] },
     ],
   },
   {
     id: "feiticeira",
-    name: "Feiticeira",
+    name: "Magia",
     icon: "✨",
     tiers: [
-      { need: 2, text: "Feiticeiras ganham +2⚔", atk: 2 },
-      { need: 4, text: "Feiticeiras ganham +4⚔ e +2❤", atk: 4, hp: 2 },
+      { need: 2, text: "Magias ganham +2⚔", atk: 2 },
+      { need: 4, text: "Magias ganham +4⚔ e +2❤", atk: 4, hp: 2 },
     ],
   },
   {
@@ -287,7 +308,7 @@ function tierOf(count: number, def: SynergyDef): -1 | 0 | 1 {
 }
 
 // Conta classes e raças das unidades do campo e diz qual bônus está ativo.
-// O Mercenário é neutro (cls e race nulos) e não conta para nenhuma sinergia.
+// A Lâmina de Aluguel é neutra (cls e race nulos) e não conta para nenhuma sinergia.
 export function synergiesFor(team: UnitInst[]): SynergyInfo[] {
   const classCounts: Record<ClassId, number> = { ladina: 0, guardiao: 0, feiticeira: 0, fera: 0 };
   const raceCounts: Record<RaceId, number> = { elfo: 0, humano: 0, anao: 0, besta: 0 };
@@ -350,7 +371,7 @@ export interface ItemDef {
   name: string;
   icon: string;
   desc: string;
-  onlyClass?: ClassId; // Máscara só serve em Ladina
+  onlyClass?: ClassId; // Máscara só serve em Sombra
   atk?: number;
   hp?: number;
   keyword?: Keyword;
@@ -361,7 +382,7 @@ export const ITEMS: ItemDef[] = [
     id: "mascara",
     name: "Máscara",
     icon: "🎭",
-    desc: "Só em Ladina: +2⚔, +2❤ e Vampiro.",
+    desc: "Só em Sombra: +2⚔, +2❤ e Vampiro.",
     onlyClass: "ladina",
     atk: 2,
     hp: 2,
@@ -382,7 +403,7 @@ export const ITEM_BY_ID: Record<ItemId, ItemDef> = Object.fromEntries(
 
 export const BONUS_ITEMS: ItemId[] = ["forca", "vigor", "escudo", "rajada", "vampiro", "reviver", "suspiro"];
 
-// Item ganho quando uma unidade evolui de estrela: Ladina ganha Máscara; as outras, um Bônus.
+// Item ganho quando uma unidade evolui de estrela: Sombra ganha Máscara; as outras, um Bônus.
 export function itemRewardFor(unitId: string, rand: () => number): ItemId {
   const def = UNIT_BY_ID[unitId];
   if (def && def.cls === "ladina") return "mascara";
@@ -413,6 +434,10 @@ export interface Fighter {
   maxHp: number;
   keywords: Keyword[];
   hero?: HeroAbility; // habilidade de herói (1 por herói)
+  cura?: CuraDef;
+  invocar?: InvocarDef;
+  aoJogar?: OnPlayAbility;
+  startDamage: number; // dano pendente no início do combate
   escudo: boolean;
   revived: boolean; // já usou o Reviver
   died: boolean; // a morte já foi resolvida (Último suspiro disparou)
@@ -433,6 +458,11 @@ export function makeFighter(inst: UnitInst): Fighter {
     bonusHp += it.hp ?? 0;
     if (it.keyword && !keywords.includes(it.keyword)) keywords.push(it.keyword);
   }
+  // Furtivo nunca fica junto com Provocar.
+  if (keywords.includes("furtivo") && keywords.includes("provocar")) {
+    const fi = keywords.indexOf("furtivo");
+    if (fi >= 0) keywords.splice(fi, 1);
+  }
   return {
     uid: inst.uid,
     unitId: def.id,
@@ -442,11 +472,15 @@ export function makeFighter(inst: UnitInst): Fighter {
     cls: def.cls,
     race: def.race,
     stars: inst.stars,
-    atk: s.atk + bonusAtk,
+    atk: s.atk + bonusAtk + (inst.atkBuff ?? 0),
     hp: s.hp + bonusHp,
     maxHp: s.hp + bonusHp,
     keywords,
     hero: def.hero?.ability,
+    cura: def.cura,
+    invocar: def.invocar,
+    aoJogar: def.aoJogar,
+    startDamage: inst.startDamage ?? 0,
     escudo: keywords.includes("escudo"),
     revived: false,
     died: false,
@@ -478,6 +512,10 @@ function applySynergies(fighters: Fighter[], team: UnitInst[]): void {
       for (const k of t.grant ?? []) {
         if (!f.keywords.includes(k)) f.keywords.push(k);
       }
+    }
+    if (f.keywords.includes("furtivo") && f.keywords.includes("provocar")) {
+      const fi = f.keywords.indexOf("furtivo");
+      if (fi >= 0) f.keywords.splice(fi, 1);
     }
     f.escudo = f.keywords.includes("escudo");
   }
@@ -514,6 +552,8 @@ function cloneAll(list: Fighter[]): Fighter[] {
   return list.map((f) => ({ ...f }));
 }
 
+const MAX_FIELD_SIZE = 6;
+
 // Simulação determinística. Lado "a" = time do jogador (quando for o caso).
 // Cada lado ataca em ordem, da esquerda para a direita (índice 0 → último), e volta ao começo.
 export function simulate(
@@ -545,7 +585,7 @@ export function simulate(
   // 3 vezes, a luta travou (ex.: dois vampiros que se curam). Ela para e
   // decide por vida total.
   const stateKey = () =>
-    `${A.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}`).join(",")}|${B.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}`).join(",")}`;
+    `${A.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}:${f.keywords.includes("furtivo") ? 1 : 0}`).join(",")}|${B.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}:${f.keywords.includes("furtivo") ? 1 : 0}`).join(",")}`;
   const seen = new Map<string, number>();
   let stalemate = false;
 
@@ -577,6 +617,46 @@ export function simulate(
               `${victim.name} (último suspiro) causa ${victim.atk}⚔ a ${t.name}${t.hp <= 0 ? "" : ` (${t.hp}❤)`}`,
             );
           }
+        }
+      }
+      // Invocar ao morrer: entra uma ficha em espaço livre do campo.
+      if (victim.invocar && victim.invocar.trigger === "morte") {
+        const own = A.includes(victim) ? A : B;
+        const def = UNIT_BY_ID[victim.invocar.unitId];
+        if (def && own.length < MAX_FIELD_SIZE) {
+          const mult = 2 ** (victim.stars - 1);
+          let maxUid = 0;
+          for (const x of [...A, ...B]) maxUid = Math.max(maxUid, x.uid);
+          const nf: Fighter = {
+            uid: maxUid + 1,
+            unitId: def.id,
+            name: def.name,
+            icon: def.icon,
+            art: def.art,
+            cls: victim.cls,
+            race: victim.race,
+            stars: victim.stars,
+            atk: victim.invocar.atk * mult,
+            hp: victim.invocar.hp * mult,
+            maxHp: victim.invocar.hp * mult,
+            keywords: [...def.keywords],
+            hero: def.hero?.ability,
+            cura: def.cura,
+            invocar: def.invocar,
+            aoJogar: def.aoJogar,
+            startDamage: 0,
+            escudo: def.keywords.includes("escudo"),
+            revived: false,
+            died: false,
+            items: [],
+          };
+          if (nf.keywords.includes("furtivo") && nf.keywords.includes("provocar")) {
+            nf.keywords = nf.keywords.filter((k) => k !== "furtivo");
+          }
+          own.push(nf);
+          texts.push(`${victim.name} invoca ${nf.name} ${nf.atk}⚔/${nf.maxHp}❤`);
+        } else if (def) {
+          texts.push(`${victim.name} não invoca ${def.name}: campo cheio`);
         }
       }
     }
@@ -661,8 +741,84 @@ export function simulate(
       }
     }
   };
+  // Cura: no início do combate, o aliado mais ferido (vivo) recebe a cura,
+  // sem passar do HP máximo e sem reviver morto.
+  const mostWounded = (own: Fighter[]): Fighter | null => {
+    const living = own.filter((f) => f.hp > 0);
+    if (living.length === 0) return null;
+    let best = living[0];
+    for (const f of living) {
+      if (f.hp < best.hp || (f.hp === best.hp && f.hp / f.maxHp < best.hp / best.maxHp)) best = f;
+    }
+    return best;
+  };
+  const healAlly = (own: Fighter[], amount: number): { target: Fighter | null; healed: number } => {
+    const t = mostWounded(own);
+    if (!t || amount <= 0) return { target: t, healed: 0 };
+    const before = t.hp;
+    t.hp = Math.min(t.maxHp, t.hp + amount);
+    return { target: t, healed: t.hp - before };
+  };
+  const curaOpenings = (side: "a" | "b"): void => {
+    const own = side === "a" ? A : B;
+    for (const f of own) {
+      if (f.hp <= 0 || !f.cura || !f.cura.inicio) continue;
+      const { target, healed } = healAlly(own, f.cura.inicio);
+      if (!target) continue;
+      const text =
+        healed > 0
+          ? `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)`
+          : `${f.name} (Cura) não cura: ${target.name} já está com ❤ cheio`;
+      steps.push({
+        text,
+        a: cloneAll(A),
+        b: cloneAll(B),
+        hit: { side, attacker: f.uid, target: target.uid, damage: 0, healed, blocked: false, killed: false },
+      });
+    }
+  };
+  // Ao Jogar da Faísca: 1 de dano a um inimigo aleatório no início do combate.
+  const faiscaOpenings = (side: "a" | "b"): void => {
+    const own = side === "a" ? A : B;
+    const foe = side === "a" ? B : A;
+    for (const f of own) {
+      if (f.hp <= 0 || f.startDamage <= 0) continue;
+      const foes = alive(foe);
+      const dmg = f.startDamage;
+      f.startDamage = 0;
+      if (foes.length === 0) continue;
+      const t = foes[Math.floor(rand() * foes.length)];
+      let blocked = false;
+      let dealt = dmg;
+      if (t.escudo) {
+        t.escudo = false;
+        blocked = true;
+        dealt = 0;
+      } else {
+        t.hp -= dmg;
+      }
+      const extra: string[] = [];
+      const killed = t.hp <= 0;
+      if (killed) processDeaths(extra);
+      const parts = [`${f.name} (Ao jogar) causa ${dmg}⚔ a ${t.name}`];
+      if (blocked) parts.push("mas o Escudo bloqueia");
+      else if (killed) parts.push(`${t.name} caiu`);
+      else parts.push(`agora ${t.hp}❤`);
+      parts.push(...extra);
+      steps.push({
+        text: parts.join(" · "),
+        a: cloneAll(A),
+        b: cloneAll(B),
+        hit: { side, attacker: f.uid, target: t.uid, damage: dealt, healed: 0, blocked, killed },
+      });
+    }
+  };
   heroOpenings("a");
   heroOpenings("b");
+  curaOpenings("a");
+  curaOpenings("b");
+  faiscaOpenings("a");
+  faiscaOpenings("b");
   processDeaths([]);
   const startA = cloneAll(A);
   const startB = cloneAll(B);
@@ -684,28 +840,68 @@ export function simulate(
     if (!attacker) break;
 
     const hits = attacker.keywords.includes("rajada") ? 2 : 1;
+    // Furtivo termina quando a unidade ataca.
+    let lostFurtivo = false;
+    if (attacker.keywords.includes("furtivo")) {
+      attacker.keywords = attacker.keywords.filter((k) => k !== "furtivo");
+      lostFurtivo = true;
+    }
     for (let h = 0; h < hits && attacker.hp > 0 && alive(foe).length > 0; h++) {
       attacks++;
-      const taunts = alive(foe).filter((f) => f.keywords.includes("provocar"));
-      const pool = taunts.length > 0 ? taunts : alive(foe);
+      const furtivoNote = lostFurtivo ? " · perde Furtivo" : "";
+      lostFurtivo = false;
+      // Furtivo só pode ser alvo se não houver outro aliado visível vivo.
+      const foeAlive = alive(foe);
+      const visible = foeAlive.filter((f) => !f.keywords.includes("furtivo"));
+      const targetable = visible.length > 0 ? visible : foeAlive;
+      const taunts = targetable.filter((f) => f.keywords.includes("provocar"));
+      const pool = taunts.length > 0 ? taunts : targetable;
       const target = pool[Math.floor(rand() * pool.length)];
 
       let text: string;
       let hit: HitInfo;
       if (target.escudo) {
         target.escudo = false;
-        text = `${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`;
-        hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed: 0, blocked: true, killed: false };
+        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`];
+        if (furtivoNote) parts.push("perde Furtivo");
+        let healed = 0;
+        if (attacker.cura?.ataque && attacker.hp > 0) {
+          const ownSide = turn === "a" ? A : B;
+          const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
+          if (ct) {
+            healed = ch;
+            parts.push(
+              ch > 0
+                ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`
+                : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`,
+            );
+          }
+        }
+        text = parts.join(" · ");
+        hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed, blocked: true, killed: false };
       } else {
         const beforeHp = Math.max(0, target.hp);
         target.hp -= attacker.atk;
         const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${beforeHp}❤)`];
+        if (furtivoNote) parts.push("perde Furtivo");
         let healed = 0;
         if (attacker.keywords.includes("vampiro")) {
           const before = attacker.hp;
           attacker.hp = Math.min(attacker.maxHp, attacker.hp + attacker.atk);
           healed = attacker.hp - before;
           if (healed > 0) parts.push(`${attacker.name} cura ${healed}❤`);
+        }
+        if (attacker.cura?.ataque && attacker.hp > 0) {
+          const ownSide = turn === "a" ? A : B;
+          const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
+          if (ct) {
+            healed += ch;
+            parts.push(
+              ch > 0
+                ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`
+                : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`,
+            );
+          }
         }
         const extra: string[] = [];
         if (target.hp <= 0) processDeaths(extra);

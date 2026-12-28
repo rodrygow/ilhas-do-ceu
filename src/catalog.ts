@@ -4,7 +4,7 @@
 // Nesta versão cada carta atual é apenas a variante base da sua unidade.
 // Fonte única de classe, raça, raridade e stats: nenhum outro módulo define cartas.
 
-import type { ClassId, HeroDef, Keyword, RaceId, Rarity, UnitDef } from "./core";
+import type { ClassId, CuraDef, HeroDef, InvocarDef, Keyword, OnPlayAbility, RaceId, Rarity, UnitDef } from "./core";
 
 export interface CardVariant {
   id: string; // id da carta (save, coleção, deck, times e arte dependem dele)
@@ -18,6 +18,9 @@ export interface CardVariant {
   icon: string; // emoji provisório; a arte em assets/units/<id>.png|jpg|webp substitui
   art?: string; // id do arquivo de arte em assets/units (padrão = id da carta)
   hero?: HeroDef; // herói: carta neutra com 1 habilidade
+  cura?: CuraDef; // cura no início do combate e/ou ao atacar
+  invocar?: InvocarDef; // invoca uma ficha ao morrer ou ao jogar
+  aoJogar?: OnPlayAbility; // efeito ao sair da mão para o campo
 }
 
 export interface CatalogUnit {
@@ -27,8 +30,8 @@ export interface CatalogUnit {
   variants: CardVariant[]; // variantes de raridade; a primeira é a base
 }
 
-// As artes que você já tem (faisca, ladina, lobo, garca, urso, raposa) são usadas
-// por várias cartas do mesmo tema através do campo art.
+// As artes que você já tem (faisca, ladina, lobo, garca, urso, ursozinho, raposa)
+// são usadas por cartas do mesmo tema através do campo art.
 export const CATALOG: CatalogUnit[] = [
   // nível 1
   {
@@ -36,7 +39,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca" },
+      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca", aoJogar: "faisca" },
     ],
   },
   {
@@ -52,7 +55,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "broto", unitId: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["reviver"], icon: "🌱" },
+      { id: "broto", unitId: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["reviver"], icon: "🌱", cura: { inicio: 1 } },
     ],
   },
   {
@@ -68,7 +71,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "besta",
     variants: [
-      { id: "musgo", unitId: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "🍄" },
+      { id: "musgo", unitId: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "🍄", invocar: { trigger: "morte", unitId: "ficha_broto", atk: 1, hp: 1 } },
     ],
   },
   {
@@ -76,7 +79,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "humano",
     variants: [
-      { id: "gatuno", unitId: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "🗡️" },
+      { id: "gatuno", unitId: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["furtivo"], icon: "🗡️", aoJogar: "gatuno" },
     ],
   },
   {
@@ -84,7 +87,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "guardiao",
     race: "humano",
     variants: [
-      { id: "escudeiro", unitId: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "🛡️" },
+      { id: "escudeiro", unitId: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "🛡️", aoJogar: "escudeiro" },
     ],
   },
   {
@@ -92,7 +95,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "besta",
     variants: [
-      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "🦊", art: "raposa" },
+      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["furtivo"], icon: "🦊", art: "raposa" },
     ],
   },
   // nível 2
@@ -101,7 +104,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "ladina", unitId: "ladina", name: "Ladina", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada"], icon: "🗡️", art: "ladina" },
+      { id: "ladina", unitId: "ladina", name: "Lâmina Furtiva", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada", "furtivo"], icon: "🗡️", art: "ladina" },
     ],
   },
   {
@@ -141,7 +144,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "guardiao",
     race: "besta",
     variants: [
-      { id: "ursozinho", unitId: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "🐻", art: "urso" },
+      { id: "ursozinho", unitId: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "🐻", art: "ursozinho" },
     ],
   },
   {
@@ -149,7 +152,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "humano",
     variants: [
-      { id: "curandeira", unitId: "curandeira", name: "Curandeira da Vila", cost: 2, rarity: "rara", atk: 1, hp: 3, keywords: ["vampiro", "reviver"], icon: "🌿" },
+      { id: "curandeira", unitId: "curandeira", name: "Apoio da Vila", cost: 2, rarity: "rara", atk: 1, hp: 3, keywords: ["reviver"], icon: "🌿", cura: { inicio: 2, ataque: 2 } },
     ],
   },
   {
@@ -182,7 +185,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "besta",
     variants: [
-      { id: "baleia", unitId: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "🐋" },
+      { id: "baleia", unitId: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "🐋", invocar: { trigger: "morte", unitId: "ficha_peixe", atk: 2, hp: 2 } },
     ],
   },
   {
@@ -214,7 +217,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "guardiao",
     race: "humano",
     variants: [
-      { id: "capitao", unitId: "capitao", name: "Capitão da Guarda", cost: 3, rarity: "epica", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "🛡️" },
+      { id: "capitao", unitId: "capitao", name: "Comando da Guarda", cost: 3, rarity: "epica", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "🛡️" },
     ],
   },
   {
@@ -222,7 +225,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "fera",
     race: "humano",
     variants: [
-      { id: "cacador", unitId: "cacador", name: "Caçador de Feras", cost: 3, rarity: "rara", atk: 4, hp: 2, keywords: ["rajada"], icon: "🏹" },
+      { id: "cacador", unitId: "cacador", name: "Caça-Feras", cost: 3, rarity: "rara", atk: 4, hp: 2, keywords: ["rajada"], icon: "🏹" },
     ],
   },
   {
@@ -230,7 +233,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: null,
     race: null,
     variants: [
-      { id: "mercenario", unitId: "mercenario", name: "Mercenário", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: ["escudo"], icon: "🪖" },
+      { id: "mercenario", unitId: "mercenario", name: "Lâmina de Aluguel", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: ["escudo"], icon: "🪖" },
     ],
   },
   // nível 4
@@ -271,7 +274,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "fera",
     race: "besta",
     variants: [
-      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "🐺", art: "lobo" },
+      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "🐺", art: "lobo", invocar: { trigger: "jogar", unitId: "ficha_lobo", atk: 2, hp: 1 } },
     ],
   },
   {
@@ -295,7 +298,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "humano",
     variants: [
-      { id: "assassino", unitId: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", atk: 6, hp: 3, keywords: ["rajada"], icon: "🗡️" },
+      { id: "assassino", unitId: "assassino", name: "Lâmina Real", cost: 4, rarity: "epica", atk: 6, hp: 3, keywords: ["rajada", "furtivo"], icon: "🗡️" },
     ],
   },
   // nível 5
@@ -304,7 +307,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "mascaras", unitId: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "🎭", art: "ladina" },
+      { id: "mascaras", unitId: "mascaras", name: "Coroa das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "🎭", art: "ladina" },
     ],
   },
   {
@@ -336,7 +339,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "arquimaga", unitId: "arquimaga", name: "Arquimaga Élfica", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" },
+      { id: "arquimaga", unitId: "arquimaga", name: "Arcanista de Éter", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" },
     ],
   },
   {
@@ -369,7 +372,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: null,
     race: null,
     variants: [
-      { id: "hero_vento", unitId: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: [], icon: "🌪️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
+      { id: "hero_vento", unitId: "hero_vento", name: "Avatar do Vento", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: [], icon: "🌪️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } },
     ],
   },
   {
@@ -377,7 +380,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: null,
     race: null,
     variants: [
-      { id: "hero_forja", unitId: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", atk: 2, hp: 5, keywords: [], icon: "🔨", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } },
+      { id: "hero_forja", unitId: "hero_forja", name: "Avatar da Forja", cost: 3, rarity: "epica", atk: 2, hp: 5, keywords: [], icon: "🔨", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } },
     ],
   },
   {
@@ -385,7 +388,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: null,
     race: null,
     variants: [
-      { id: "hero_sombra", unitId: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", atk: 3, hp: 6, keywords: [], icon: "🌑", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } },
+      { id: "hero_sombra", unitId: "hero_sombra", name: "Avatar das Sombras", cost: 4, rarity: "lendaria", atk: 3, hp: 6, keywords: [], icon: "🌑", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } },
     ],
   },
 ];
@@ -407,12 +410,23 @@ export const UNITS: UnitDef[] = CATALOG.flatMap((u) =>
     };
     if (v.art) def.art = v.art;
     if (v.hero) def.hero = v.hero;
+    if (v.cura) def.cura = v.cura;
+    if (v.invocar) def.invocar = v.invocar;
+    if (v.aoJogar) def.aoJogar = v.aoJogar;
     return def;
   }),
 );
 
+// Fichas invocadas: entram só no campo, não aparecem na loja, no deck ou na coleção.
+export const TOKEN_UNITS: UnitDef[] = [
+  { id: "ficha_broto", name: "Broto", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 1, hp: 1, keywords: [], icon: "🌱" },
+  { id: "ficha_peixe", name: "Peixe de Nuvem", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 2, hp: 2, keywords: [], icon: "🐟" },
+  { id: "ficha_lobo", name: "Lobo Jovem", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: [], icon: "🐺" },
+];
+export const TOKEN_IDS: Set<string> = new Set(TOKEN_UNITS.map((u) => u.id));
+
 export const UNIT_BY_ID: Record<string, UnitDef> = Object.fromEntries(
-  UNITS.map((u) => [u.id, u]),
+  [...UNITS, ...TOKEN_UNITS].map((u) => [u.id, u]),
 );
 
 export const HEROES: UnitDef[] = UNITS.filter((u) => !!u.hero);

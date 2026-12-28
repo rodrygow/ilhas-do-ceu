@@ -326,6 +326,9 @@ export class Tournament {
       const teamB = b.human ? this.match.human.field : this.fightTeam(b);
       const seed = Math.floor(this.rand() * 0xffffffff) >>> 0;
       const res = simulate(teamA, teamB, seed, this.match.round);
+      if (a.human || b.human) {
+        for (const u of this.match.human.field) if (u.startDamage) u.startDamage = 0;
+      }
       if (a.human) {
         opponent = b;
         humanResult = res;
@@ -704,6 +707,10 @@ function parseUnits(raw: unknown, max: number, allowPortal = false, label = "uni
       continue;
     }
     const inst: UnitInst = { uid, unitId, stars: stars as 1 | 2 | 3 };
+    const atkBuff = intIn(r.atkBuff, 0, 99);
+    if (atkBuff !== null && atkBuff > 0) inst.atkBuff = atkBuff;
+    const startDamage = intIn(r.startDamage, 0, 9);
+    if (startDamage !== null && startDamage > 0) inst.startDamage = startDamage;
     if (Array.isArray(r.items) && r.items.length > 0) {
       const items = r.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, 4);
       if (items.length > 0) inst.items = items;

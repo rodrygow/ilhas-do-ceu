@@ -191,6 +191,38 @@ function abilityHtml(def: UnitDef): string {
   return `<div class="hero-ability" title="${esc(def.hero.text)}">✦ ${esc(label)}</div>`;
 }
 
+// Descrição das habilidades da carta com os valores (palavras-chave, Cura,
+// Invocar, Ao Jogar e herói).
+function abilityTexts(def: UnitDef): string[] {
+  const out: string[] = [];
+  for (const k of def.keywords) {
+    const desc = KEYWORD_TEXT[k].split("—")[1]?.trim() ?? KEYWORD_TEXT[k];
+    out.push(`${KEYWORD_NAME[k]}: ${desc}`);
+  }
+  if (def.cura) {
+    const parts: string[] = [];
+    if (def.cura.inicio) parts.push(`${def.cura.inicio}❤ no início do combate`);
+    if (def.cura.ataque) parts.push(`${def.cura.ataque}❤ ao atacar`);
+    if (parts.length) out.push(`Cura: ${parts.join(" e ")} no aliado mais ferido (não passa do HP máximo)`);
+  }
+  if (def.invocar) {
+    const token = UNIT_BY_ID[def.invocar.unitId];
+    const when = def.invocar.trigger === "morte" ? "ao morrer" : "ao jogar";
+    out.push(`Invocar: ${when}, invoca ${token?.name ?? def.invocar.unitId} ${def.invocar.atk}⚔/${def.invocar.hp}❤`);
+  }
+  if (def.aoJogar === "gatuno") out.push("Ao jogar: +1⚔ permanente na partida");
+  else if (def.aoJogar === "escudeiro") out.push("Ao jogar: concede Escudo ao aliado com menor HP");
+  else if (def.aoJogar === "faisca") out.push("Ao jogar: causa 1 de dano a um inimigo aleatório no início do próximo combate");
+  if (def.hero) out.push(def.hero.text);
+  return out;
+}
+
+function abilityDescHtml(def: UnitDef): string {
+  const lines = abilityTexts(def);
+  if (lines.length === 0) return "";
+  return `<div class="ability-desc">${lines.map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
+}
+
 function itemChips(ids: ItemId[]): string {
   return ids
     .map((id) => {
@@ -903,6 +935,7 @@ function shopCardHtml(i: number): string {
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
+    ${abilityDescHtml(def)}
     <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar 🪙${def.cost}</button>
   </div>`;
 }
@@ -929,6 +962,7 @@ function fieldHtml(): string {
       <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
       ${keywordsHtml(f.keywords)}
       ${abilityHtml(def)}
+      ${abilityDescHtml(def)}
       ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
       <div class="move-btns">
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
@@ -960,6 +994,7 @@ function handCardHtml(inst: UnitInst, i: number): string {
     <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
     ${keywordsHtml(f.keywords)}
     ${abilityHtml(def)}
+    ${abilityDescHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
     <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender 🪙${sellGoldFor(inst.stars)}</button>
   </div>`;
@@ -977,7 +1012,7 @@ function handHtml(): string {
 
 function itemsHtml(): string {
   if (match.items.length === 0) {
-    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
+    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</div>`;
   }
   return match.items
     .map((id, i) => {
@@ -1053,11 +1088,11 @@ function helperHtml(): string {
         <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
         <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa 🪙${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
-        <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: 🎭 <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: 🎭 <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</li>
         <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda cartas por 🪙${sellGoldFor(1)} (★), 🪙${sellGoldFor(2)} (★★) ou 🪙${sellGoldFor(3)} (★★★).</li>
-        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O <b>Mercenário</b> é neutro: não conta para sinergia.</li>
+        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
         <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
         <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “🌐 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
       </ol>
@@ -1070,7 +1105,7 @@ function helperHtml(): string {
     </section>
     <section class="panel">
       <h2>Suas artes</h2>
-      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 9:16). Sem arte, aparece o emoji.</p>
+      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 3:4). Sem arte, aparece o emoji.</p>
       <p class="ids">${ids}</p>
     </section>
   </aside>`;
@@ -1108,6 +1143,7 @@ function portalOfferHtml(): string {
         <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
         <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
         ${keywordsHtml(f.keywords)}
+        ${abilityDescHtml(def)}
       </button>`;
     })
     .join("");
@@ -1377,6 +1413,7 @@ function collectionCardHtml(def: UnitDef, owned: number): string {
     <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
     <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+    ${abilityDescHtml(def)}
     <div class="own-count">${owned > 0 ? `x${owned} na coleção` : "não tem"}</div>
   </div>`;
 }
@@ -1397,6 +1434,7 @@ function deckPickerHtml(a: Account, draft: string[]): string {
         <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
         <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
         <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+        ${abilityDescHtml(def)}
         <div class="own-count">tem ${have} · no deck <b>${inDeck}</b></div>
         <div class="deck-btns">
           <button class="btn tiny" data-act="deck-remove" data-v="${def.id}" ${inDeck <= 0 ? "disabled" : ""}>−</button>
@@ -1435,6 +1473,7 @@ function boosterRevealHtml(a: Account): string {
         <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
         <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
         ${keywordsHtml(def.keywords)}
+        ${abilityDescHtml(def)}
         ${frag > 0 ? `<div class="frag-note">💎 repetida: +${frag} fragmentos</div>` : ""}
       </div>`;
     })
@@ -1480,6 +1519,7 @@ function fragmentShopHtml(a: Account): string {
         <div class="cname">${def.name}</div>
         <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
         <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+        ${abilityDescHtml(def)}
         <div class="own-count">tem ${have} de ${MAX_DECK_COPIES}</div>
         <button class="btn tiny" data-act="frag-buy" data-v="${def.id}" ${can ? "" : "disabled"} title="${esc(why)}">${esc(why)}</button>
       </div>`;

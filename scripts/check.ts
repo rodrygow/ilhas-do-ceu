@@ -1,7 +1,7 @@
 // Verificação rápida do núcleo do jogo, sem navegador.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { CATALOG, UNITS, UNIT_BY_ID } from "../src/catalog";
+import { CATALOG, TOKEN_UNITS, UNITS, UNIT_BY_ID } from "../src/catalog";
 import {
   CLASSES,
   CLASS_BY_ID,
@@ -983,7 +983,7 @@ console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");
       assert(v.atk > 0 && v.hp > 0 && v.cost >= 1 && v.cost <= 5, `stats invalidos em ${v.id}`);
     }
   }
-  assert(UNITS.length === variantCount && Object.keys(UNIT_BY_ID).length === variantCount, "UNITS vem do catalogo");
+  assert(UNITS.length === variantCount && Object.keys(UNIT_BY_ID).length === variantCount + TOKEN_UNITS.length, "UNITS vem do catalogo");
   for (const u of CATALOG) {
     const v = u.variants[0];
     const def = UNIT_BY_ID[v.id];
@@ -1330,3 +1330,203 @@ console.log("v1.3.5 ok: mao de 7, compra com fusao, portal e venda 1/3/9");
   assert(!!trOld && trOld.match.hand.length === 6, "save antigo sem Portal restaura");
 }
 console.log("v1.3.6 ok: save/reload com mao 7/7, Portal sem fusao, reabrir sem reroll e save antigo");
+
+// 13) v1.3.7: Furtivo, Cura, Invocar, Ao Jogar, artes de urso e nomes neutros
+{
+  // Artes novas: Urso de Geada e Urso Jovem têm arquivos próprios
+  assert(UNIT_BY_ID["urso"].art === "urso" && existsSync("public/assets/units/urso.jpg"), "arte urso.jpg existe");
+  assert(UNIT_BY_ID["ursozinho"].art === "ursozinho" && existsSync("public/assets/units/ursozinho.jpg"), "arte ursozinho.jpg existe");
+  const bufUrso = readFileSync("public/assets/units/urso.jpg");
+  const bufUrsozinho = readFileSync("public/assets/units/ursozinho.jpg");
+  assert(bufUrso[0] === 0xff && bufUrso[1] === 0xd8, "urso.jpg e JPG valido");
+  assert(bufUrsozinho[0] === 0xff && bufUrsozinho[1] === 0xd8, "ursozinho.jpg e JPG valido");
+
+  // Nomes neutros e classes de exibição
+  assert(UNIT_BY_ID["curandeira"].name === "Apoio da Vila", "Apoio da Vila");
+  assert(UNIT_BY_ID["ladina"].name === "Lâmina Furtiva", "Lâmina Furtiva");
+  assert(UNIT_BY_ID["mascaras"].name === "Coroa das Máscaras", "Coroa das Máscaras");
+  assert(UNIT_BY_ID["arquimaga"].name === "Arcanista de Éter", "Arcanista de Éter");
+  assert(UNIT_BY_ID["assassino"].name === "Lâmina Real", "Lâmina Real");
+  assert(UNIT_BY_ID["capitao"].name === "Comando da Guarda", "Comando da Guarda");
+  assert(UNIT_BY_ID["cacador"].name === "Caça-Feras", "Caça-Feras");
+  assert(UNIT_BY_ID["mercenario"].name === "Lâmina de Aluguel", "Lâmina de Aluguel");
+  assert(UNIT_BY_ID["hero_vento"].name === "Avatar do Vento" && UNIT_BY_ID["hero_forja"].name === "Avatar da Forja" && UNIT_BY_ID["hero_sombra"].name === "Avatar das Sombras", "Avatares");
+  assert(CLASS_BY_ID["ladina"].name === "Sombra" && CLASS_BY_ID["feiticeira"].name === "Magia" && CLASS_BY_ID["guardiao"].name === "Guarda" && CLASS_BY_ID["fera"].name === "Fera", "classes de exibicao");
+
+  // Furtivo: não é alvo com aliado visível vivo e perde ao atacar
+  let violatedFurtivo = false;
+  let anyLostFurtivo = false;
+  for (let seed = 1; seed <= 40; seed++) {
+    const r = simulate(
+      [{ uid: 1, unitId: "faisca", stars: 1 }, { uid: 2, unitId: "gatuno", stars: 1 }],
+      [{ uid: 3, unitId: "tartaruga", stars: 1 }],
+      seed,
+      1,
+    );
+    for (const st of r.steps) {
+      const faisca = st.a.find((f) => f.uid === 1);
+      const gatuno = st.a.find((f) => f.uid === 2);
+      if (st.hit.attacker === 3 && st.hit.target === 2 && (faisca?.hp ?? 0) > 0 && (gatuno?.keywords.includes("furtivo") ?? false)) {
+        violatedFurtivo = true;
+      }
+      if (st.hit.attacker === 2 && gatuno && !gatuno.keywords.includes("furtivo")) anyLostFurtivo = true;
+    }
+  }
+  assert(!violatedFurtivo, "furtivo nao e alvo enquanto ha aliado visivel vivo");
+  assert(anyLostFurtivo, "furtivo perde ao atacar");
+  const rSoloFurtivo = simulate(
+    [{ uid: 1, unitId: "gatuno", stars: 1 }],
+    [{ uid: 2, unitId: "muralha", stars: 1 }],
+    5,
+    1,
+  );
+  assert(
+    rSoloFurtivo.steps.some((st) => st.hit.attacker === 2 && st.hit.target === 1 && (st.a.find((f) => f.uid === 1)?.keywords.includes("furtivo") ?? false)),
+    "se todos aliados estao furtivos, podem ser alvos",
+  );
+
+  // Cura: Apoio da Vila cura 2 no início e ao atacar; Broto cura 1 no início; respeita HP máximo
+  assert(
+    UNIT_BY_ID["curandeira"].cura?.inicio === 2 &&
+      UNIT_BY_ID["curandeira"].cura?.ataque === 2 &&
+      UNIT_BY_ID["curandeira"].keywords.includes("reviver") &&
+      !UNIT_BY_ID["curandeira"].keywords.includes("vampiro"),
+    "Apoio da Vila cura 2 e mantem Reviver sem Vampiro",
+  );
+  assert(UNIT_BY_ID["broto"].cura?.inicio === 1, "Broto de Luz cura 1 no inicio");
+  const rCura = simulate(
+    [{ uid: 1, unitId: "hero_vento", stars: 1 }, { uid: 2, unitId: "curandeira", stars: 1 }],
+    [{ uid: 3, unitId: "pedrinha", stars: 1 }],
+    7,
+    1,
+  );
+  const heroStart = rCura.startA.find((f) => f.unitId === "hero_vento")!;
+  assert(heroStart.hp === heroStart.maxHp && heroStart.hp === UNIT_BY_ID["hero_vento"].hp, "cura respeita o HP maximo no inicio");
+  assert(rCura.steps.some((s) => s.text.includes("Cura") && s.text.includes("cura 1❤")), "cura no inicio aparece no log");
+  let sawAttackHeal = false;
+  let exceededHp = false;
+  for (let seed = 1; seed <= 20; seed++) {
+    const rc = simulate(
+      [{ uid: 1, unitId: "hero_vento", stars: 1 }, { uid: 2, unitId: "curandeira", stars: 1 }],
+      [{ uid: 3, unitId: "pedrinha", stars: 1 }],
+      seed,
+      1,
+    );
+    for (const st of rc.steps) {
+      for (const f of [...st.a, ...st.b]) if (f.hp > f.maxHp) exceededHp = true;
+      if (st.hit.attacker === 2 && st.text.includes("cura")) sawAttackHeal = true;
+    }
+  }
+  assert(!exceededHp, "cura nunca passa do HP maximo");
+  assert(sawAttackHeal, "Apoio da Vila cura ao atacar e registra no log");
+
+  // Invocar: Musgo ao morrer invoca Broto 1/1; campo cheio não invoca; estrelas multiplicam
+  const rInv = simulate([{ uid: 1, unitId: "musgo", stars: 1 }], [{ uid: 2, unitId: "dragao", stars: 1 }], 3, 1);
+  const brotoInv = rInv.endA.find((f) => f.unitId === "ficha_broto");
+  assert(
+    !!brotoInv && brotoInv.atk === 1 && brotoInv.maxHp === 1 && brotoInv.cls === "feiticeira" && brotoInv.race === "besta",
+    "Musgo invoca Broto 1/1 herdando classe/raca",
+  );
+  assert(rInv.steps.some((s) => s.text.includes("invoca Broto")), "invocacao aparece no log");
+  const fullA = Array.from({ length: 6 }, (_, i) => ({ uid: i + 1, unitId: "musgo", stars: 1 as const }));
+  const rInvFull = simulate(fullA, [{ uid: 99, unitId: "dragao", stars: 3 }], 4, 1);
+  assert(!rInvFull.endA.some((f) => f.unitId === "ficha_broto"), "campo cheio nao invoca");
+  const rInv2 = simulate([{ uid: 1, unitId: "musgo", stars: 2 }], [{ uid: 2, unitId: "dragao", stars: 3 }], 3, 1);
+  const broto2 = rInv2.endA.find((f) => f.unitId === "ficha_broto");
+  assert(!!broto2 && broto2.atk === 2 && broto2.maxHp === 2, "ficha multiplica pelas estrelas de quem invocou");
+  const rBaleia = simulate([{ uid: 1, unitId: "baleia", stars: 1 }], [{ uid: 2, unitId: "dragao", stars: 3 }], 5, 1);
+  const peixe = rBaleia.endA.find((f) => f.unitId === "ficha_peixe");
+  assert(!!peixe && peixe.atk === 2 && peixe.maxHp === 2, "Baleia invoca Peixe de Nuvem 2/2");
+
+  // Lobo Alfa ao jogar invoca Lobo Jovem 2/1 (e não invoca com campo cheio)
+  const mInv = new Match(737);
+  mInv.startRound();
+  mInv.hand = [{ uid: 1, unitId: "lobao", stars: 2 }];
+  mInv.human.field = [];
+  assert(mInv.moveHandToField(0, 0), "Lobo Alfa entra no campo");
+  const loboJovem = mInv.human.field.find((u) => u.unitId === "ficha_lobo");
+  assert(!!loboJovem && loboJovem.stars === 2 && mInv.human.field.length === 2, "Lobo Alfa ao jogar invoca Lobo Jovem");
+  const mInvFull = new Match(738);
+  mInvFull.startRound();
+  mInvFull.hand = [{ uid: 1, unitId: "lobao", stars: 1 }];
+  mInvFull.human.field = Array.from({ length: 5 }, (_, i) => ({ uid: 10 + i, unitId: "broto", stars: 1 as const }));
+  assert(mInvFull.moveHandToField(0, 5) && mInvFull.human.field.length === FIELD_SIZE, "Lobo Alfa entra com campo cheio");
+  assert(!mInvFull.human.field.some((u) => u.unitId === "ficha_lobo"), "Lobo Alfa nao invoca com campo cheio");
+  // ficha não funde nem vai para a mão
+  const mToken = new Match(739);
+  mToken.startRound();
+  mToken.human.field = [{ uid: 5, unitId: "ficha_lobo", stars: 1 }];
+  mToken.hand = [];
+  assert(!mToken.moveFieldToHand(0), "ficha nao vai para a mao");
+  mToken.human.field = [
+    { uid: 1, unitId: "ficha_lobo", stars: 1 },
+    { uid: 2, unitId: "ficha_lobo", stars: 1 },
+    { uid: 3, unitId: "ficha_lobo", stars: 1 },
+  ];
+  mToken.mergeHuman();
+  assert(mToken.human.field.length === 3 && mToken.human.field.every((u) => u.stars === 1), "ficha nao funde");
+
+  // Ao Jogar: Gatuno +1 atk permanente, sem redisparar ao reposicionar
+  const mPlay = new Match(740);
+  mPlay.startRound();
+  mPlay.hand = [{ uid: 1, unitId: "gatuno", stars: 1 }];
+  mPlay.human.field = [];
+  assert(mPlay.moveHandToField(0, 0) && (mPlay.human.field[0].atkBuff ?? 0) === 1, "Gatuno ganha +1 atk ao jogar");
+  assert(makeFighter(mPlay.human.field[0]).atk === UNIT_BY_ID["gatuno"].atk + 1, "Gatuno +1 atk aparece no lutador");
+  assert(mPlay.moveFieldToHand(0), "Gatuno volta para a mao");
+  assert(mPlay.moveHandToField(0, 0) && (mPlay.human.field[0].atkBuff ?? 0) === 1, "Ao Jogar nao redispara ao reposicionar");
+
+  // Ao Jogar: Escudeiro concede Escudo ao aliado com menor HP, sem redisparar
+  const mEsc = new Match(742);
+  mEsc.startRound();
+  mEsc.human.field = [{ uid: 10, unitId: "faisca", stars: 1 }];
+  mEsc.hand = [{ uid: 1, unitId: "escudeiro", stars: 1 }];
+  assert(mEsc.moveHandToField(0, 1), "Escudeiro entra no campo");
+  const faiscaEsc = mEsc.human.field.find((u) => u.uid === 10)!;
+  assert((faiscaEsc.items ?? []).includes("escudo"), "Escudeiro concede Escudo ao aliado com menor HP");
+  const mEsc2 = new Match(743);
+  mEsc2.startRound();
+  mEsc2.hand = [{ uid: 1, unitId: "escudeiro", stars: 1 }];
+  mEsc2.human.field = [];
+  mEsc2.moveHandToField(0, 0);
+  mEsc2.moveFieldToHand(0);
+  mEsc2.moveHandToField(0, 0);
+  assert((mEsc2.human.field[0].items ?? []).filter((x) => x === "escudo").length === 1, "Escudeiro nao redispara ao reposicionar");
+
+  // Ao Jogar: Faísca causa 1 de dano no início do próximo combate
+  const mFaisca = new Match(741);
+  mFaisca.startRound();
+  mFaisca.hand = [{ uid: 1, unitId: "faisca", stars: 1 }];
+  mFaisca.human.field = [];
+  mFaisca.moveHandToField(0, 0);
+  assert(mFaisca.human.field[0].startDamage === 1, "Faisca prepara 1 de dano");
+  mFaisca.moveFieldToHand(0);
+  mFaisca.moveHandToField(0, 0);
+  assert(mFaisca.human.field[0].startDamage === 1, "Faisca nao acumula ao reposicionar");
+  const rFaisca = simulate(mFaisca.human.field, [{ uid: 9, unitId: "pedrinha", stars: 1 }], 11, 1);
+  const faiscaStep = rFaisca.steps.find((s) => s.text.includes("Ao jogar") && s.text.includes("1⚔"));
+  assert(!!faiscaStep && faiscaStep.b[0].hp === 2, "Faisca causa 1 de dano no inicio do combate e registra no log");
+
+  // Simulação de torneio completo roda sem travar
+  for (const seed of [271, 272, 273]) {
+    const tt = new Tournament(seed, { nickname: "Teste", avatar: "🦊", level: 1 }, starterDeck());
+    tt.startNextRound();
+    let guard = 0;
+    while (!tt.finished && guard++ < 150) {
+      tt.match.gold = Math.max(tt.match.gold, 20);
+      for (let i = 0; i < tt.match.shop.length; i++) {
+        if (tt.match.shop[i] && tt.match.canBuy(i)) tt.match.buy(i);
+      }
+      for (const u of [...tt.match.hand]) {
+        if (u.unitId !== PORTAL_ID && tt.match.human.field.length < FIELD_SIZE) {
+          const idx = tt.match.hand.findIndex((x) => x.uid === u.uid);
+          if (idx >= 0) tt.match.moveHandToField(idx, tt.match.human.field.length);
+        }
+      }
+      tt.resolveHumanFight();
+      if (!tt.finished) tt.startNextRound();
+    }
+    assert(tt.finished, `torneio completo termina sem travar (seed ${seed})`);
+  }
+}
+console.log("v1.3.7 ok: Furtivo, Cura, Invocar, Ao Jogar, artes de urso e nomes neutros");

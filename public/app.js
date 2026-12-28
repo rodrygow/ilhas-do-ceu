@@ -5,7 +5,7 @@ var CATALOG = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca" }
+      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca", aoJogar: "faisca" }
     ]
   },
   {
@@ -21,7 +21,7 @@ var CATALOG = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "broto", unitId: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["reviver"], icon: "\uD83C\uDF31" }
+      { id: "broto", unitId: "broto", name: "Broto de Luz", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["reviver"], icon: "\uD83C\uDF31", cura: { inicio: 1 } }
     ]
   },
   {
@@ -37,7 +37,7 @@ var CATALOG = [
     cls: "feiticeira",
     race: "besta",
     variants: [
-      { id: "musgo", unitId: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83C\uDF44" }
+      { id: "musgo", unitId: "musgo", name: "Musgo Rubro", cost: 1, rarity: "rara", atk: 1, hp: 2, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83C\uDF44", invocar: { trigger: "morte", unitId: "ficha_broto", atk: 1, hp: 1 } }
     ]
   },
   {
@@ -45,7 +45,7 @@ var CATALOG = [
     cls: "ladina",
     race: "humano",
     variants: [
-      { id: "gatuno", unitId: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDDE1️" }
+      { id: "gatuno", unitId: "gatuno", name: "Gatuno da Vila", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["furtivo"], icon: "\uD83D\uDDE1️", aoJogar: "gatuno" }
     ]
   },
   {
@@ -53,7 +53,7 @@ var CATALOG = [
     cls: "guardiao",
     race: "humano",
     variants: [
-      { id: "escudeiro", unitId: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️" }
+      { id: "escudeiro", unitId: "escudeiro", name: "Escudeiro", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar", "escudo"], icon: "\uD83D\uDEE1️", aoJogar: "escudeiro" }
     ]
   },
   {
@@ -61,7 +61,7 @@ var CATALOG = [
     cls: "ladina",
     race: "besta",
     variants: [
-      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "\uD83E\uDD8A", art: "raposa" }
+      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["furtivo"], icon: "\uD83E\uDD8A", art: "raposa" }
     ]
   },
   {
@@ -69,7 +69,7 @@ var CATALOG = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "ladina", unitId: "ladina", name: "Ladina", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada"], icon: "\uD83D\uDDE1️", art: "ladina" }
+      { id: "ladina", unitId: "ladina", name: "Lâmina Furtiva", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada", "furtivo"], icon: "\uD83D\uDDE1️", art: "ladina" }
     ]
   },
   {
@@ -109,7 +109,7 @@ var CATALOG = [
     cls: "guardiao",
     race: "besta",
     variants: [
-      { id: "ursozinho", unitId: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "urso" }
+      { id: "ursozinho", unitId: "ursozinho", name: "Urso Jovem", cost: 2, rarity: "rara", atk: 2, hp: 3, keywords: ["ultimo_suspiro"], icon: "\uD83D\uDC3B", art: "ursozinho" }
     ]
   },
   {
@@ -117,7 +117,7 @@ var CATALOG = [
     cls: "feiticeira",
     race: "humano",
     variants: [
-      { id: "curandeira", unitId: "curandeira", name: "Curandeira da Vila", cost: 2, rarity: "rara", atk: 1, hp: 3, keywords: ["vampiro", "reviver"], icon: "\uD83C\uDF3F" }
+      { id: "curandeira", unitId: "curandeira", name: "Apoio da Vila", cost: 2, rarity: "rara", atk: 1, hp: 3, keywords: ["reviver"], icon: "\uD83C\uDF3F", cura: { inicio: 2, ataque: 2 } }
     ]
   },
   {
@@ -149,7 +149,7 @@ var CATALOG = [
     cls: "feiticeira",
     race: "besta",
     variants: [
-      { id: "baleia", unitId: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83D\uDC0B" }
+      { id: "baleia", unitId: "baleia", name: "Baleia das Nuvens", cost: 3, rarity: "rara", atk: 2, hp: 6, keywords: ["vampiro", "ultimo_suspiro"], icon: "\uD83D\uDC0B", invocar: { trigger: "morte", unitId: "ficha_peixe", atk: 2, hp: 2 } }
     ]
   },
   {
@@ -181,7 +181,7 @@ var CATALOG = [
     cls: "guardiao",
     race: "humano",
     variants: [
-      { id: "capitao", unitId: "capitao", name: "Capitão da Guarda", cost: 3, rarity: "epica", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "\uD83D\uDEE1️" }
+      { id: "capitao", unitId: "capitao", name: "Comando da Guarda", cost: 3, rarity: "epica", atk: 3, hp: 5, keywords: ["provocar", "reviver"], icon: "\uD83D\uDEE1️" }
     ]
   },
   {
@@ -189,7 +189,7 @@ var CATALOG = [
     cls: "fera",
     race: "humano",
     variants: [
-      { id: "cacador", unitId: "cacador", name: "Caçador de Feras", cost: 3, rarity: "rara", atk: 4, hp: 2, keywords: ["rajada"], icon: "\uD83C\uDFF9" }
+      { id: "cacador", unitId: "cacador", name: "Caça-Feras", cost: 3, rarity: "rara", atk: 4, hp: 2, keywords: ["rajada"], icon: "\uD83C\uDFF9" }
     ]
   },
   {
@@ -197,7 +197,7 @@ var CATALOG = [
     cls: null,
     race: null,
     variants: [
-      { id: "mercenario", unitId: "mercenario", name: "Mercenário", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: ["escudo"], icon: "\uD83E\uDE96" }
+      { id: "mercenario", unitId: "mercenario", name: "Lâmina de Aluguel", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: ["escudo"], icon: "\uD83E\uDE96" }
     ]
   },
   {
@@ -237,7 +237,7 @@ var CATALOG = [
     cls: "fera",
     race: "besta",
     variants: [
-      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "\uD83D\uDC3A", art: "lobo" }
+      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "\uD83D\uDC3A", art: "lobo", invocar: { trigger: "jogar", unitId: "ficha_lobo", atk: 2, hp: 1 } }
     ]
   },
   {
@@ -261,7 +261,7 @@ var CATALOG = [
     cls: "ladina",
     race: "humano",
     variants: [
-      { id: "assassino", unitId: "assassino", name: "Assassino Real", cost: 4, rarity: "epica", atk: 6, hp: 3, keywords: ["rajada"], icon: "\uD83D\uDDE1️" }
+      { id: "assassino", unitId: "assassino", name: "Lâmina Real", cost: 4, rarity: "epica", atk: 6, hp: 3, keywords: ["rajada", "furtivo"], icon: "\uD83D\uDDE1️" }
     ]
   },
   {
@@ -269,7 +269,7 @@ var CATALOG = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "mascaras", unitId: "mascaras", name: "Rainha das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "\uD83C\uDFAD", art: "ladina" }
+      { id: "mascaras", unitId: "mascaras", name: "Coroa das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "\uD83C\uDFAD", art: "ladina" }
     ]
   },
   {
@@ -301,7 +301,7 @@ var CATALOG = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "arquimaga", unitId: "arquimaga", name: "Arquimaga Élfica", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" }
+      { id: "arquimaga", unitId: "arquimaga", name: "Arcanista de Éter", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" }
     ]
   },
   {
@@ -333,7 +333,7 @@ var CATALOG = [
     cls: null,
     race: null,
     variants: [
-      { id: "hero_vento", unitId: "hero_vento", name: "Herói do Vento", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: [], icon: "\uD83C\uDF2A️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } }
+      { id: "hero_vento", unitId: "hero_vento", name: "Avatar do Vento", cost: 3, rarity: "epica", atk: 4, hp: 4, keywords: [], icon: "\uD83C\uDF2A️", hero: { role: "ativa", ability: "vento", cost: 1, text: "Rajada de Vento (ativa, custo 1❤): no início do combate, causa 2⚔ a um inimigo aleatório e ganha +1⚔." } }
     ]
   },
   {
@@ -341,7 +341,7 @@ var CATALOG = [
     cls: null,
     race: null,
     variants: [
-      { id: "hero_forja", unitId: "hero_forja", name: "Herói da Forja", cost: 3, rarity: "epica", atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } }
+      { id: "hero_forja", unitId: "hero_forja", name: "Avatar da Forja", cost: 3, rarity: "epica", atk: 2, hp: 5, keywords: [], icon: "\uD83D\uDD28", hero: { role: "ativa", ability: "forja", cost: 1, text: "Forja (ativa, custo 1❤): no início do combate, concede Escudo a 1 aliado." } }
     ]
   },
   {
@@ -349,7 +349,7 @@ var CATALOG = [
     cls: null,
     race: null,
     variants: [
-      { id: "hero_sombra", unitId: "hero_sombra", name: "Herói das Sombras", cost: 4, rarity: "lendaria", atk: 3, hp: 6, keywords: [], icon: "\uD83C\uDF11", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } }
+      { id: "hero_sombra", unitId: "hero_sombra", name: "Avatar das Sombras", cost: 4, rarity: "lendaria", atk: 3, hp: 6, keywords: [], icon: "\uD83C\uDF11", hero: { role: "passiva", ability: "sombra", text: "Sombra (passiva): no início do combate, concede Reviver a 1 aliado aleatório." } }
     ]
   }
 ];
@@ -370,9 +370,21 @@ var UNITS = CATALOG.flatMap((u) => u.variants.map((v) => {
     def.art = v.art;
   if (v.hero)
     def.hero = v.hero;
+  if (v.cura)
+    def.cura = v.cura;
+  if (v.invocar)
+    def.invocar = v.invocar;
+  if (v.aoJogar)
+    def.aoJogar = v.aoJogar;
   return def;
 }));
-var UNIT_BY_ID = Object.fromEntries(UNITS.map((u) => [u.id, u]));
+var TOKEN_UNITS = [
+  { id: "ficha_broto", name: "Broto", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 1, hp: 1, keywords: [], icon: "\uD83C\uDF31" },
+  { id: "ficha_peixe", name: "Peixe de Nuvem", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 2, hp: 2, keywords: [], icon: "\uD83D\uDC1F" },
+  { id: "ficha_lobo", name: "Lobo Jovem", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDC3A" }
+];
+var TOKEN_IDS = new Set(TOKEN_UNITS.map((u) => u.id));
+var UNIT_BY_ID = Object.fromEntries([...UNITS, ...TOKEN_UNITS].map((u) => [u.id, u]));
 var HEROES = UNITS.filter((u) => !!u.hero);
 
 // src/core.ts
@@ -389,7 +401,8 @@ var KEYWORD_TEXT = {
   vampiro: "Vampiro — cura-se com o dano que causa.",
   escudo: "Escudo — ignora o primeiro dano.",
   reviver: "Reviver — ao cair, volta com 1❤ uma vez.",
-  ultimo_suspiro: "Último suspiro — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório."
+  ultimo_suspiro: "Último suspiro — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório.",
+  furtivo: "Furtivo — não pode ser alvo de ataques enquanto houver outro aliado visível vivo; perde o Furtivo ao atacar. Se todos os aliados estiverem furtivos, podem ser alvos."
 };
 var KEYWORD_NAME = {
   provocar: "Provocar",
@@ -397,7 +410,8 @@ var KEYWORD_NAME = {
   vampiro: "Vampiro",
   escudo: "Escudo",
   reviver: "Reviver",
-  ultimo_suspiro: "Último suspiro"
+  ultimo_suspiro: "Último suspiro",
+  furtivo: "Furtivo"
 };
 function statsFor(def, stars) {
   const mult = 2 ** (stars - 1);
@@ -448,29 +462,29 @@ function mergeTeam(team) {
 var CLASSES = [
   {
     id: "ladina",
-    name: "Ladina",
+    name: "Sombra",
     icon: "\uD83D\uDDE1️",
     tiers: [
-      { need: 2, text: "Ladinas ganham +2⚔", atk: 2 },
-      { need: 4, text: "Ladinas ganham +4⚔", atk: 4 }
+      { need: 2, text: "Sombras ganham +2⚔", atk: 2 },
+      { need: 4, text: "Sombras ganham +4⚔", atk: 4 }
     ]
   },
   {
     id: "guardiao",
-    name: "Guardião",
+    name: "Guarda",
     icon: "\uD83D\uDEE1️",
     tiers: [
-      { need: 2, text: "Guardiões ganham +4❤", hp: 4 },
-      { need: 4, text: "Guardiões ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] }
+      { need: 2, text: "Guardas ganham +4❤", hp: 4 },
+      { need: 4, text: "Guardas ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] }
     ]
   },
   {
     id: "feiticeira",
-    name: "Feiticeira",
+    name: "Magia",
     icon: "✨",
     tiers: [
-      { need: 2, text: "Feiticeiras ganham +2⚔", atk: 2 },
-      { need: 4, text: "Feiticeiras ganham +4⚔ e +2❤", atk: 4, hp: 2 }
+      { need: 2, text: "Magias ganham +2⚔", atk: 2 },
+      { need: 4, text: "Magias ganham +4⚔ e +2❤", atk: 4, hp: 2 }
     ]
   },
   {
@@ -573,7 +587,7 @@ var ITEMS = [
     id: "mascara",
     name: "Máscara",
     icon: "\uD83C\uDFAD",
-    desc: "Só em Ladina: +2⚔, +2❤ e Vampiro.",
+    desc: "Só em Sombra: +2⚔, +2❤ e Vampiro.",
     onlyClass: "ladina",
     atk: 2,
     hp: 2,
@@ -620,6 +634,11 @@ function makeFighter(inst) {
     if (it.keyword && !keywords.includes(it.keyword))
       keywords.push(it.keyword);
   }
+  if (keywords.includes("furtivo") && keywords.includes("provocar")) {
+    const fi = keywords.indexOf("furtivo");
+    if (fi >= 0)
+      keywords.splice(fi, 1);
+  }
   return {
     uid: inst.uid,
     unitId: def.id,
@@ -629,11 +648,15 @@ function makeFighter(inst) {
     cls: def.cls,
     race: def.race,
     stars: inst.stars,
-    atk: s.atk + bonusAtk,
+    atk: s.atk + bonusAtk + (inst.atkBuff ?? 0),
     hp: s.hp + bonusHp,
     maxHp: s.hp + bonusHp,
     keywords,
     hero: def.hero?.ability,
+    cura: def.cura,
+    invocar: def.invocar,
+    aoJogar: def.aoJogar,
+    startDamage: inst.startDamage ?? 0,
     escudo: keywords.includes("escudo"),
     revived: false,
     died: false,
@@ -668,12 +691,18 @@ function applySynergies(fighters, team) {
           f.keywords.push(k);
       }
     }
+    if (f.keywords.includes("furtivo") && f.keywords.includes("provocar")) {
+      const fi = f.keywords.indexOf("furtivo");
+      if (fi >= 0)
+        f.keywords.splice(fi, 1);
+    }
     f.escudo = f.keywords.includes("escudo");
   }
 }
 function cloneAll(list) {
   return list.map((f) => ({ ...f }));
 }
+var MAX_FIELD_SIZE = 6;
 function simulate(teamA, teamB, seed, round) {
   const rand = rng(seed);
   const A = teamA.map(makeFighter);
@@ -698,7 +727,7 @@ function simulate(teamA, teamB, seed, round) {
   const cursor = { a: 0, b: 0 };
   let attacks = 0;
   const MAX_ATTACKS = 60;
-  const stateKey = () => `${A.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}`).join(",")}|${B.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}`).join(",")}`;
+  const stateKey = () => `${A.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}:${f.keywords.includes("furtivo") ? 1 : 0}`).join(",")}|${B.map((f) => `${f.hp}:${f.escudo ? 1 : 0}:${f.revived ? 1 : 0}:${f.keywords.includes("furtivo") ? 1 : 0}`).join(",")}`;
   const seen = new Map;
   let stalemate = false;
   const processDeaths = (texts) => {
@@ -726,6 +755,46 @@ function simulate(teamA, teamB, seed, round) {
             t.hp -= victim.atk;
             texts.push(`${victim.name} (último suspiro) causa ${victim.atk}⚔ a ${t.name}${t.hp <= 0 ? "" : ` (${t.hp}❤)`}`);
           }
+        }
+      }
+      if (victim.invocar && victim.invocar.trigger === "morte") {
+        const own = A.includes(victim) ? A : B;
+        const def = UNIT_BY_ID[victim.invocar.unitId];
+        if (def && own.length < MAX_FIELD_SIZE) {
+          const mult = 2 ** (victim.stars - 1);
+          let maxUid = 0;
+          for (const x of [...A, ...B])
+            maxUid = Math.max(maxUid, x.uid);
+          const nf = {
+            uid: maxUid + 1,
+            unitId: def.id,
+            name: def.name,
+            icon: def.icon,
+            art: def.art,
+            cls: victim.cls,
+            race: victim.race,
+            stars: victim.stars,
+            atk: victim.invocar.atk * mult,
+            hp: victim.invocar.hp * mult,
+            maxHp: victim.invocar.hp * mult,
+            keywords: [...def.keywords],
+            hero: def.hero?.ability,
+            cura: def.cura,
+            invocar: def.invocar,
+            aoJogar: def.aoJogar,
+            startDamage: 0,
+            escudo: def.keywords.includes("escudo"),
+            revived: false,
+            died: false,
+            items: []
+          };
+          if (nf.keywords.includes("furtivo") && nf.keywords.includes("provocar")) {
+            nf.keywords = nf.keywords.filter((k) => k !== "furtivo");
+          }
+          own.push(nf);
+          texts.push(`${victim.name} invoca ${nf.name} ${nf.atk}⚔/${nf.maxHp}❤`);
+        } else if (def) {
+          texts.push(`${victim.name} não invoca ${def.name}: campo cheio`);
         }
       }
     }
@@ -817,8 +886,89 @@ function simulate(teamA, teamB, seed, round) {
       }
     }
   };
+  const mostWounded = (own) => {
+    const living = own.filter((f) => f.hp > 0);
+    if (living.length === 0)
+      return null;
+    let best = living[0];
+    for (const f of living) {
+      if (f.hp < best.hp || f.hp === best.hp && f.hp / f.maxHp < best.hp / best.maxHp)
+        best = f;
+    }
+    return best;
+  };
+  const healAlly = (own, amount) => {
+    const t = mostWounded(own);
+    if (!t || amount <= 0)
+      return { target: t, healed: 0 };
+    const before = t.hp;
+    t.hp = Math.min(t.maxHp, t.hp + amount);
+    return { target: t, healed: t.hp - before };
+  };
+  const curaOpenings = (side) => {
+    const own = side === "a" ? A : B;
+    for (const f of own) {
+      if (f.hp <= 0 || !f.cura || !f.cura.inicio)
+        continue;
+      const { target, healed } = healAlly(own, f.cura.inicio);
+      if (!target)
+        continue;
+      const text = healed > 0 ? `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)` : `${f.name} (Cura) não cura: ${target.name} já está com ❤ cheio`;
+      steps.push({
+        text,
+        a: cloneAll(A),
+        b: cloneAll(B),
+        hit: { side, attacker: f.uid, target: target.uid, damage: 0, healed, blocked: false, killed: false }
+      });
+    }
+  };
+  const faiscaOpenings = (side) => {
+    const own = side === "a" ? A : B;
+    const foe = side === "a" ? B : A;
+    for (const f of own) {
+      if (f.hp <= 0 || f.startDamage <= 0)
+        continue;
+      const foes = alive(foe);
+      const dmg = f.startDamage;
+      f.startDamage = 0;
+      if (foes.length === 0)
+        continue;
+      const t = foes[Math.floor(rand() * foes.length)];
+      let blocked = false;
+      let dealt = dmg;
+      if (t.escudo) {
+        t.escudo = false;
+        blocked = true;
+        dealt = 0;
+      } else {
+        t.hp -= dmg;
+      }
+      const extra = [];
+      const killed = t.hp <= 0;
+      if (killed)
+        processDeaths(extra);
+      const parts = [`${f.name} (Ao jogar) causa ${dmg}⚔ a ${t.name}`];
+      if (blocked)
+        parts.push("mas o Escudo bloqueia");
+      else if (killed)
+        parts.push(`${t.name} caiu`);
+      else
+        parts.push(`agora ${t.hp}❤`);
+      parts.push(...extra);
+      steps.push({
+        text: parts.join(" · "),
+        a: cloneAll(A),
+        b: cloneAll(B),
+        hit: { side, attacker: f.uid, target: t.uid, damage: dealt, healed: 0, blocked, killed }
+      });
+    }
+  };
   heroOpenings("a");
   heroOpenings("b");
+  curaOpenings("a");
+  curaOpenings("b");
+  faiscaOpenings("a");
+  faiscaOpenings("b");
   processDeaths([]);
   const startA = cloneAll(A);
   const startB = cloneAll(B);
@@ -837,21 +987,45 @@ function simulate(teamA, teamB, seed, round) {
     if (!attacker)
       break;
     const hits = attacker.keywords.includes("rajada") ? 2 : 1;
+    let lostFurtivo = false;
+    if (attacker.keywords.includes("furtivo")) {
+      attacker.keywords = attacker.keywords.filter((k) => k !== "furtivo");
+      lostFurtivo = true;
+    }
     for (let h = 0;h < hits && attacker.hp > 0 && alive(foe).length > 0; h++) {
       attacks++;
-      const taunts = alive(foe).filter((f) => f.keywords.includes("provocar"));
-      const pool = taunts.length > 0 ? taunts : alive(foe);
+      const furtivoNote = lostFurtivo ? " · perde Furtivo" : "";
+      lostFurtivo = false;
+      const foeAlive = alive(foe);
+      const visible = foeAlive.filter((f) => !f.keywords.includes("furtivo"));
+      const targetable = visible.length > 0 ? visible : foeAlive;
+      const taunts = targetable.filter((f) => f.keywords.includes("provocar"));
+      const pool = taunts.length > 0 ? taunts : targetable;
       const target = pool[Math.floor(rand() * pool.length)];
       let text;
       let hit;
       if (target.escudo) {
         target.escudo = false;
-        text = `${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`;
-        hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed: 0, blocked: true, killed: false };
+        const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name}, mas o Escudo bloqueia o dano`];
+        if (furtivoNote)
+          parts.push("perde Furtivo");
+        let healed = 0;
+        if (attacker.cura?.ataque && attacker.hp > 0) {
+          const ownSide = turn === "a" ? A : B;
+          const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
+          if (ct) {
+            healed = ch;
+            parts.push(ch > 0 ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)` : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`);
+          }
+        }
+        text = parts.join(" · ");
+        hit = { side: turn, attacker: attacker.uid, target: target.uid, damage: 0, healed, blocked: true, killed: false };
       } else {
         const beforeHp = Math.max(0, target.hp);
         target.hp -= attacker.atk;
         const parts = [`${attacker.name} (${attacker.atk}⚔) ataca ${target.name} (${beforeHp}❤)`];
+        if (furtivoNote)
+          parts.push("perde Furtivo");
         let healed = 0;
         if (attacker.keywords.includes("vampiro")) {
           const before = attacker.hp;
@@ -859,6 +1033,14 @@ function simulate(teamA, teamB, seed, round) {
           healed = attacker.hp - before;
           if (healed > 0)
             parts.push(`${attacker.name} cura ${healed}❤`);
+        }
+        if (attacker.cura?.ataque && attacker.hp > 0) {
+          const ownSide = turn === "a" ? A : B;
+          const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
+          if (ct) {
+            healed += ch;
+            parts.push(ch > 0 ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)` : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`);
+          }
         }
         const extra = [];
         if (target.hp <= 0)
@@ -972,6 +1154,7 @@ class Match {
   rules;
   deck;
   refreshesThisRound = 0;
+  playedThisRound = new Set;
   levelDraft = null;
   portalPending = 0;
   portalOffer = null;
@@ -1078,6 +1261,7 @@ class Match {
     const newLevel = shopLevel(this.round);
     this.gold = this.goldForRound(this.round);
     this.refreshesThisRound = 0;
+    this.playedThisRound.clear();
     this.shop = this.rollShop();
     if (newLevel > prevLevel) {
       const pool = ITEMS.filter((it) => it.id !== "mascara" || this.rules.classes.includes("ladina")).map((it) => it.id);
@@ -1159,6 +1343,8 @@ class Match {
           continue;
         if (e.inst.unitId === PORTAL_ID)
           continue;
+        if (TOKEN_IDS.has(e.inst.unitId))
+          continue;
         const key = `${e.inst.unitId}:${e.inst.stars}`;
         const list = groups.get(key) ?? [];
         list.push(e);
@@ -1188,7 +1374,7 @@ class Match {
   sell(where, index) {
     const arr = where === "hand" ? this.hand : this.human.field;
     const inst = arr[index];
-    if (!inst || inst.unitId === PORTAL_ID)
+    if (!inst || inst.unitId === PORTAL_ID || TOKEN_IDS.has(inst.unitId))
       return false;
     arr.splice(index, 1);
     this.gold += sellGoldFor(inst.stars);
@@ -1278,13 +1464,55 @@ class Match {
         return false;
       this.human.field[slot] = inst;
       this.hand[handIdx] = other;
+      this.triggerOnPlay(inst);
       return true;
     }
     this.hand.splice(handIdx, 1);
     const at = Math.max(0, Math.min(slot, this.human.field.length));
     this.human.field.splice(at, 0, inst);
     this.flushPortals();
+    this.triggerOnPlay(inst);
     return true;
+  }
+  lowestHpAlly() {
+    let best = null;
+    let bestHp = Infinity;
+    for (const u of this.human.field) {
+      const f = makeFighter(u);
+      if (f.hp < bestHp) {
+        bestHp = f.hp;
+        best = u;
+      }
+    }
+    return best;
+  }
+  triggerOnPlay(inst) {
+    if (this.playedThisRound.has(inst.uid))
+      return;
+    const def = UNIT_BY_ID[inst.unitId];
+    if (!def)
+      return;
+    const invocaJogando = !!def.invocar && def.invocar.trigger === "jogar";
+    if (!def.aoJogar && !invocaJogando)
+      return;
+    this.playedThisRound.add(inst.uid);
+    if (def.aoJogar === "gatuno") {
+      inst.atkBuff = (inst.atkBuff ?? 0) + 1;
+    } else if (def.aoJogar === "escudeiro") {
+      const ally = this.lowestHpAlly();
+      if (ally) {
+        const items = ally.items ?? [];
+        if (!items.includes("escudo"))
+          ally.items = [...items, "escudo"];
+      }
+    } else if (def.aoJogar === "faisca") {
+      inst.startDamage = 1;
+    }
+    if (invocaJogando && def.invocar) {
+      if (this.human.field.length < FIELD_SIZE) {
+        this.human.field.push({ uid: this.nextUid++, unitId: def.invocar.unitId, stars: inst.stars });
+      }
+    }
   }
   moveFieldToSlot(from, slot) {
     const inst = this.human.field[from];
@@ -1299,7 +1527,7 @@ class Match {
     if (this.hand.length >= HAND_SIZE)
       return false;
     const inst = this.human.field[from];
-    if (!inst)
+    if (!inst || TOKEN_IDS.has(inst.unitId))
       return false;
     this.human.field.splice(from, 1);
     this.hand.push(inst);
@@ -1357,6 +1585,11 @@ class Match {
     for (const pr of pairs) {
       const battleSeed = Math.floor(this.rand() * 4294967295) >>> 0;
       const res = simulate(pr.a.field, pr.b.field, battleSeed, this.round);
+      if (pr.a === this.human) {
+        for (const u of this.human.field)
+          if (u.startDamage)
+            u.startDamage = 0;
+      }
       if (pr.a === this.human) {
         const label = pr.ghost ? `${pr.b.name} (cópia)` : pr.b.name;
         humanOut = {
@@ -1804,6 +2037,11 @@ class Tournament {
       const teamB = b.human ? this.match.human.field : this.fightTeam(b);
       const seed = Math.floor(this.rand() * 4294967295) >>> 0;
       const res = simulate(teamA, teamB, seed, this.match.round);
+      if (a.human || b.human) {
+        for (const u of this.match.human.field)
+          if (u.startDamage)
+            u.startDamage = 0;
+      }
       if (a.human) {
         opponent = b;
         humanResult = res;
@@ -2095,6 +2333,12 @@ function parseUnits(raw, max, allowPortal = false, label = "unidades") {
       continue;
     }
     const inst = { uid, unitId, stars };
+    const atkBuff = intIn(r.atkBuff, 0, 99);
+    if (atkBuff !== null && atkBuff > 0)
+      inst.atkBuff = atkBuff;
+    const startDamage = intIn(r.startDamage, 0, 9);
+    if (startDamage !== null && startDamage > 0)
+      inst.startDamage = startDamage;
     if (Array.isArray(r.items) && r.items.length > 0) {
       const items = r.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 4);
       if (items.length > 0)
@@ -2322,7 +2566,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.6";
+var APP_VERSION = "1.3.7";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -2417,6 +2661,42 @@ function abilityHtml(def) {
     return "";
   const label = def.hero.text.split(":")[0];
   return `<div class="hero-ability" title="${esc(def.hero.text)}">✦ ${esc(label)}</div>`;
+}
+function abilityTexts(def) {
+  const out = [];
+  for (const k of def.keywords) {
+    const desc = KEYWORD_TEXT[k].split("—")[1]?.trim() ?? KEYWORD_TEXT[k];
+    out.push(`${KEYWORD_NAME[k]}: ${desc}`);
+  }
+  if (def.cura) {
+    const parts = [];
+    if (def.cura.inicio)
+      parts.push(`${def.cura.inicio}❤ no início do combate`);
+    if (def.cura.ataque)
+      parts.push(`${def.cura.ataque}❤ ao atacar`);
+    if (parts.length)
+      out.push(`Cura: ${parts.join(" e ")} no aliado mais ferido (não passa do HP máximo)`);
+  }
+  if (def.invocar) {
+    const token = UNIT_BY_ID[def.invocar.unitId];
+    const when = def.invocar.trigger === "morte" ? "ao morrer" : "ao jogar";
+    out.push(`Invocar: ${when}, invoca ${token?.name ?? def.invocar.unitId} ${def.invocar.atk}⚔/${def.invocar.hp}❤`);
+  }
+  if (def.aoJogar === "gatuno")
+    out.push("Ao jogar: +1⚔ permanente na partida");
+  else if (def.aoJogar === "escudeiro")
+    out.push("Ao jogar: concede Escudo ao aliado com menor HP");
+  else if (def.aoJogar === "faisca")
+    out.push("Ao jogar: causa 1 de dano a um inimigo aleatório no início do próximo combate");
+  if (def.hero)
+    out.push(def.hero.text);
+  return out;
+}
+function abilityDescHtml(def) {
+  const lines = abilityTexts(def);
+  if (lines.length === 0)
+    return "";
+  return `<div class="ability-desc">${lines.map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
 }
 function itemChips(ids) {
   return ids.map((id) => {
@@ -3070,6 +3350,7 @@ function shopCardHtml(i) {
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
+    ${abilityDescHtml(def)}
     <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar \uD83E\uDE99${def.cost}</button>
   </div>`;
 }
@@ -3095,6 +3376,7 @@ function fieldHtml() {
       <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
       ${keywordsHtml(f.keywords)}
       ${abilityHtml(def)}
+      ${abilityDescHtml(def)}
       ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
       <div class="move-btns">
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
@@ -3125,6 +3407,7 @@ function handCardHtml(inst, i) {
     <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
     ${keywordsHtml(f.keywords)}
     ${abilityHtml(def)}
+    ${abilityDescHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
     <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender \uD83E\uDE99${sellGoldFor(inst.stars)}</button>
   </div>`;
@@ -3142,7 +3425,7 @@ function handHtml() {
 }
 function itemsHtml() {
   if (match.items.length === 0) {
-    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</div>`;
+    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</div>`;
   }
   return match.items.map((id, i) => {
     const it = ITEM_BY_ID[id];
@@ -3204,11 +3487,11 @@ function helperHtml() {
         <li>A loja sobe de nível com as rodadas. <b>Loja Nv 1</b> só tem cartas Nv 1. <b>Loja Nv 2</b> mistura cartas Nv 1 e Nv 2. Assim até o Nv 5. Quanto maior o nível da loja, maior a chance de cartas de nível alto. Ao subir o nível da loja, você escolhe 1 entre 3 itens.</li>
         <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras e custa \uD83E\uDE99${REFRESH_COST} em todas as rodadas. Na rodada 1 há um limite de 2 atualizações.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
-        <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: \uD83C\uDFAD <b>Máscara</b> (para Ladina) ou um <b>Bônus</b>.</li>
+        <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: \uD83C\uDFAD <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</li>
         <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda cartas por \uD83E\uDE99${sellGoldFor(1)} (★), \uD83E\uDE99${sellGoldFor(2)} (★★) ou \uD83E\uDE99${sellGoldFor(3)} (★★★).</li>
-        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O <b>Mercenário</b> é neutro: não conta para sinergia.</li>
+        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
         <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
         <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “\uD83C\uDF10 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
       </ol>
@@ -3221,7 +3504,7 @@ function helperHtml() {
     </section>
     <section class="panel">
       <h2>Suas artes</h2>
-      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 9:16). Sem arte, aparece o emoji.</p>
+      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 3:4). Sem arte, aparece o emoji.</p>
       <p class="ids">${ids}</p>
     </section>
   </aside>`;
@@ -3256,6 +3539,7 @@ function portalOfferHtml() {
         <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
         <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
         ${keywordsHtml(f.keywords)}
+        ${abilityDescHtml(def)}
       </button>`;
   }).join("");
   return `<div class="overlay"><div class="overlay-card level-draft">
@@ -3494,6 +3778,7 @@ function collectionCardHtml(def, owned) {
     <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
     <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+    ${abilityDescHtml(def)}
     <div class="own-count">${owned > 0 ? `x${owned} na coleção` : "não tem"}</div>
   </div>`;
 }
@@ -3510,6 +3795,7 @@ function deckPickerHtml(a, draft) {
         <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
         <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
         <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
+        ${abilityDescHtml(def)}
         <div class="own-count">tem ${have} · no deck <b>${inDeck}</b></div>
         <div class="deck-btns">
           <button class="btn tiny" data-act="deck-remove" data-v="${def.id}" ${inDeck <= 0 ? "disabled" : ""}>−</button>
@@ -3544,6 +3830,7 @@ function boosterRevealHtml(a) {
         <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
         <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
         ${keywordsHtml(def.keywords)}
+        ${abilityDescHtml(def)}
         ${frag > 0 ? `<div class="frag-note">\uD83D\uDC8E repetida: +${frag} fragmentos</div>` : ""}
       </div>`;
   }).join("");
@@ -3579,6 +3866,7 @@ function fragmentShopHtml(a) {
         <div class="cname">${def.name}</div>
         <div class="meta">${rarityChip(def)}<span class="lvl">Nv ${def.cost}</span></div>
         <div class="meta">${classChip(def.cls)}${raceChip(def.race)}</div>
+        ${abilityDescHtml(def)}
         <div class="own-count">tem ${have} de ${MAX_DECK_COPIES}</div>
         <button class="btn tiny" data-act="frag-buy" data-v="${def.id}" ${can ? "" : "disabled"} title="${esc(why)}">${esc(why)}</button>
       </div>`;

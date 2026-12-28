@@ -743,8 +743,9 @@ export function simulate(
   };
   // Cura: no início do combate, o aliado mais ferido (vivo) recebe a cura,
   // sem passar do HP máximo e sem reviver morto.
+  // Só entra o aliado vivo e ferido (hp < maxHp): nunca alvo cheio, nunca morto.
   const mostWounded = (own: Fighter[]): Fighter | null => {
-    const living = own.filter((f) => f.hp > 0);
+    const living = own.filter((f) => f.hp > 0 && f.hp < f.maxHp);
     if (living.length === 0) return null;
     let best = living[0];
     for (const f of living) {
@@ -754,21 +755,19 @@ export function simulate(
   };
   const healAlly = (own: Fighter[], amount: number): { target: Fighter | null; healed: number } => {
     const t = mostWounded(own);
-    if (!t || amount <= 0) return { target: t, healed: 0 };
+    if (!t || amount <= 0) return { target: null, healed: 0 };
     const before = t.hp;
     t.hp = Math.min(t.maxHp, t.hp + amount);
-    return { target: t, healed: t.hp - before };
+    const healed = t.hp - before;
+    return healed > 0 ? { target: t, healed } : { target: null, healed: 0 };
   };
   const curaOpenings = (side: "a" | "b"): void => {
     const own = side === "a" ? A : B;
     for (const f of own) {
       if (f.hp <= 0 || !f.cura || !f.cura.inicio) continue;
       const { target, healed } = healAlly(own, f.cura.inicio);
-      if (!target) continue;
-      const text =
-        healed > 0
-          ? `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)`
-          : `${f.name} (Cura) não cura: ${target.name} já está com ❤ cheio`;
+      if (!target || healed <= 0) continue;
+      const text = `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)`;
       steps.push({
         text,
         a: cloneAll(A),
@@ -856,7 +855,10 @@ export function simulate(
       const targetable = visible.length > 0 ? visible : foeAlive;
       const taunts = targetable.filter((f) => f.keywords.includes("provocar"));
       const pool = taunts.length > 0 ? taunts : targetable;
-      const target = pool[Math.floor(rand() * pool.length)];
+      // Guarda explícita: uma unidade nunca ataca a si mesma.
+      const poolNoSelf = pool.filter((f) => f.uid !== attacker.uid);
+      const targetPool = poolNoSelf.length > 0 ? poolNoSelf : pool;
+      const target = targetPool[Math.floor(rand() * targetPool.length)];
 
       let text: string;
       let hit: HitInfo;
@@ -868,13 +870,9 @@ export function simulate(
         if (attacker.cura?.ataque && attacker.hp > 0) {
           const ownSide = turn === "a" ? A : B;
           const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
-          if (ct) {
+          if (ct && ch > 0) {
             healed = ch;
-            parts.push(
-              ch > 0
-                ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`
-                : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`,
-            );
+            parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
           }
         }
         text = parts.join(" · ");
@@ -894,13 +892,9 @@ export function simulate(
         if (attacker.cura?.ataque && attacker.hp > 0) {
           const ownSide = turn === "a" ? A : B;
           const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
-          if (ct) {
+          if (ct && ch > 0) {
             healed += ch;
-            parts.push(
-              ch > 0
-                ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`
-                : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`,
-            );
+            parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
           }
         }
         const extra: string[] = [];

@@ -887,7 +887,7 @@ function simulate(teamA, teamB, seed, round) {
     }
   };
   const mostWounded = (own) => {
-    const living = own.filter((f) => f.hp > 0);
+    const living = own.filter((f) => f.hp > 0 && f.hp < f.maxHp);
     if (living.length === 0)
       return null;
     let best = living[0];
@@ -900,10 +900,11 @@ function simulate(teamA, teamB, seed, round) {
   const healAlly = (own, amount) => {
     const t = mostWounded(own);
     if (!t || amount <= 0)
-      return { target: t, healed: 0 };
+      return { target: null, healed: 0 };
     const before = t.hp;
     t.hp = Math.min(t.maxHp, t.hp + amount);
-    return { target: t, healed: t.hp - before };
+    const healed = t.hp - before;
+    return healed > 0 ? { target: t, healed } : { target: null, healed: 0 };
   };
   const curaOpenings = (side) => {
     const own = side === "a" ? A : B;
@@ -911,9 +912,9 @@ function simulate(teamA, teamB, seed, round) {
       if (f.hp <= 0 || !f.cura || !f.cura.inicio)
         continue;
       const { target, healed } = healAlly(own, f.cura.inicio);
-      if (!target)
+      if (!target || healed <= 0)
         continue;
-      const text = healed > 0 ? `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)` : `${f.name} (Cura) não cura: ${target.name} já está com ❤ cheio`;
+      const text = `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)`;
       steps.push({
         text,
         a: cloneAll(A),
@@ -1001,7 +1002,9 @@ function simulate(teamA, teamB, seed, round) {
       const targetable = visible.length > 0 ? visible : foeAlive;
       const taunts = targetable.filter((f) => f.keywords.includes("provocar"));
       const pool = taunts.length > 0 ? taunts : targetable;
-      const target = pool[Math.floor(rand() * pool.length)];
+      const poolNoSelf = pool.filter((f) => f.uid !== attacker.uid);
+      const targetPool = poolNoSelf.length > 0 ? poolNoSelf : pool;
+      const target = targetPool[Math.floor(rand() * targetPool.length)];
       let text;
       let hit;
       if (target.escudo) {
@@ -1013,9 +1016,9 @@ function simulate(teamA, teamB, seed, round) {
         if (attacker.cura?.ataque && attacker.hp > 0) {
           const ownSide = turn === "a" ? A : B;
           const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
-          if (ct) {
+          if (ct && ch > 0) {
             healed = ch;
-            parts.push(ch > 0 ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)` : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`);
+            parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
           }
         }
         text = parts.join(" · ");
@@ -1037,9 +1040,9 @@ function simulate(teamA, teamB, seed, round) {
         if (attacker.cura?.ataque && attacker.hp > 0) {
           const ownSide = turn === "a" ? A : B;
           const { target: ct, healed: ch } = healAlly(ownSide, attacker.cura.ataque);
-          if (ct) {
+          if (ct && ch > 0) {
             healed += ch;
-            parts.push(ch > 0 ? `${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)` : `${attacker.name} cura 0❤ em ${ct.name} (❤ cheio)`);
+            parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
           }
         }
         const extra = [];
@@ -2566,7 +2569,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.7";
+var APP_VERSION = "1.3.7.1";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3596,7 +3599,7 @@ function hpPct(f) {
 }
 function fighterHtml(side, f) {
   const dead = f.hp <= 0;
-  const status = [f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : ""].join("");
+  const status = dead ? "" : f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
   return `<div class="bfighter ${dead ? "dead" : ""}" id="bf-${side}-${f.uid}">
     ${artHtml(f.unitId, f.icon, f.art)}
     <div class="hpbar"><i style="width:${hpPct(f)}%"></i></div>
@@ -3632,6 +3635,8 @@ function battleHtml() {
   </div>`;
 }
 function statusesHtml(f) {
+  if (f.hp <= 0)
+    return "";
   return f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
 }
 function updateFighter(side, f) {
@@ -3707,13 +3712,22 @@ function applyStep(idx) {
   }
   updateLog();
 }
+function finalTeamHtml(side, list) {
+  const aliveList = list.filter((f) => f.hp > 0);
+  const fallen = list.filter((f) => f.hp <= 0);
+  const aliveTxt = aliveList.length ? aliveList.map((f) => `${f.name} ❤ ${f.hp}`).join(" · ") : "nenhum";
+  const fallenTxt = fallen.length ? fallen.map((f) => f.name).join(" · ") : "nenhuma";
+  const label = side === "a" ? "Você" : "Inimigo";
+  return `<div class="bresult-side"><b>${label} — sobreviventes:</b> ${esc(aliveTxt)}<br><b>Baixas:</b> ${esc(fallenTxt)}</div>`;
+}
 function showResult() {
   if (!battle)
     return;
   const resEl = document.getElementById("battle-result");
   if (resEl) {
     const cls = battle.result.winner === "a" ? "win" : battle.result.winner === "b" ? "lose" : "drawres";
-    resEl.innerHTML = `<h2 class="result ${cls}">${battle.label}</h2>`;
+    resEl.innerHTML = `<h2 class="result ${cls}">${battle.label}</h2>
+      <div class="bresult-sides">${finalTeamHtml("a", battle.result.endA)}${finalTeamHtml("b", battle.result.endB)}</div>`;
   }
   const actEl = document.getElementById("battle-actions");
   if (actEl)

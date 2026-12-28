@@ -1534,3 +1534,79 @@ console.log("v1.3.6 ok: save/reload com mao 7/7, Portal sem fusao, reabrir sem r
   }
 }
 console.log("v1.3.7 ok: Furtivo, Cura, Invocar, Ao Jogar, artes de urso e nomes neutros");
+
+// 14) v1.3.7.1: cura sem HP cheio/0❤, sem auto-ataque no log e estado final coerente
+{
+  let zeroHealLog = false;
+  let healDead = false;
+  let healExceeded = false;
+  let selfAttack = false;
+  let logMismatch = false;
+  let badFinal = false;
+  const scenarios: Array<[UnitInst[], UnitInst[]]> = [
+    [
+      [{ uid: 1, unitId: "curandeira", stars: 1 }, { uid: 2, unitId: "faisca", stars: 1 }, { uid: 5, unitId: "pedrinha", stars: 1 }],
+      [{ uid: 3, unitId: "broto", stars: 1 }, { uid: 4, unitId: "pedrinha", stars: 1 }],
+    ],
+    [
+      [{ uid: 1, unitId: "hero_vento", stars: 1 }, { uid: 2, unitId: "curandeira", stars: 1 }],
+      [{ uid: 3, unitId: "muralha", stars: 2 }, { uid: 4, unitId: "tartaruga", stars: 1 }],
+    ],
+    [
+      [{ uid: 1, unitId: "gatuno", stars: 1 }, { uid: 2, unitId: "musgo", stars: 1 }],
+      [{ uid: 3, unitId: "lobao", stars: 2 }, { uid: 4, unitId: "cabra", stars: 1 }],
+    ],
+  ];
+  for (let seed = 1; seed <= 25; seed++) {
+    for (const [ta, tb] of scenarios) {
+      const r = simulate(ta, tb, seed, 1);
+      if (r.winner !== "draw") {
+        const win = r.winner === "a" ? r.endA : r.endB;
+        if (!win.some((f) => f.hp > 0)) badFinal = true;
+      }
+      for (const f of [...r.endA, ...r.endB]) {
+        if (f.hp < 0 || f.hp > f.maxHp) badFinal = true;
+        if (f.hp <= 0 && f.escudo) badFinal = true;
+      }
+      for (const st of r.steps) {
+        if (st.text.includes("cura 0❤") || st.text.includes("já está com ❤ cheio")) zeroHealLog = true;
+        const healRe = /cura (\d+)❤ em (.+?) \(/g;
+        let hm: RegExpExecArray | null;
+        while ((hm = healRe.exec(st.text)) !== null) {
+          const amt = Number(hm[1]);
+          const own = st.hit.side === "a" ? st.a : st.b;
+          const t = own.find((f) => f.name === hm![2]);
+          if (amt <= 0) zeroHealLog = true;
+          if (!t || t.hp <= 0) healDead = true;
+          // O alvo precisava de cura antes (hp < maxHp) e não passou do máximo.
+          if (!t || t.hp > t.maxHp || t.hp - amt >= t.maxHp) healExceeded = true;
+        }
+        // Passos de troca de dano: o log precisa citar o atacante e o alvo reais.
+        if (st.text.includes(" ataca ")) {
+          if (st.hit.attacker === st.hit.target) selfAttack = true;
+          const atkSide = st.hit.side === "a" ? st.a : st.b;
+          const tgtSide = st.hit.side === "a" ? st.b : st.a;
+          const atk = atkSide.find((f) => f.uid === st.hit.attacker);
+          const tgt = tgtSide.find((f) => f.uid === st.hit.target);
+          if (!atk || !tgt || !st.text.includes(atk.name) || !st.text.includes(tgt.name)) logMismatch = true;
+        }
+      }
+    }
+  }
+  assert(!zeroHealLog, "log nao emite cura 0❤ quando ninguem precisa de cura");
+  assert(!healDead, "cura nunca tem alvo morto");
+  assert(!healExceeded, "cura nunca tem alvo com HP cheio nem passa do HP maximo");
+  assert(!selfAttack, "nenhum ataque no log e auto-ataque");
+  assert(!logMismatch, "log de ataque cita atacante e alvo reais");
+  assert(!badFinal, "estado final coerente: hp valido e vencedor com sobrevivente");
+  // Cura em time com HP cheio não gera linha de cura no início.
+  const rFull = simulate(
+    [{ uid: 1, unitId: "pedrinha", stars: 1 }, { uid: 2, unitId: "curandeira", stars: 1 }],
+    [{ uid: 3, unitId: "pedrinha", stars: 1 }],
+    9,
+    1,
+  );
+  const openingHeal = rFull.steps.find((s) => s.text.includes("(Cura)"));
+  assert(!openingHeal || !openingHeal.text.includes("0❤"), "cura no inicio nao registra 0❤");
+}
+console.log("v1.3.7.1 ok: cura sem 0❤, sem auto-ataque e painel final coerente");

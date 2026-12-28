@@ -1206,7 +1206,7 @@ function hpPct(f: Fighter): number {
 // Card de lutador com id fixo; a animação só atualiza estes nós (sem recriar a tela).
 function fighterHtml(side: "a" | "b", f: Fighter): string {
   const dead = f.hp <= 0;
-  const status = [f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : ""].join("");
+  const status = dead ? "" : f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
   return `<div class="bfighter ${dead ? "dead" : ""}" id="bf-${side}-${f.uid}">
     ${artHtml(f.unitId, f.icon, f.art)}
     <div class="hpbar"><i style="width:${hpPct(f)}%"></i></div>
@@ -1243,6 +1243,8 @@ function battleHtml(): string {
 }
 
 function statusesHtml(f: Fighter): string {
+  // Unidade caída não mostra ícones soltos (ex.: Escudo).
+  if (f.hp <= 0) return "";
   return f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
 }
 
@@ -1317,12 +1319,23 @@ function applyStep(idx: number): void {
   updateLog();
 }
 
+// Painel final: separa sobreviventes (hp > 0) de baixas (hp <= 0).
+function finalTeamHtml(side: "a" | "b", list: Fighter[]): string {
+  const aliveList = list.filter((f) => f.hp > 0);
+  const fallen = list.filter((f) => f.hp <= 0);
+  const aliveTxt = aliveList.length ? aliveList.map((f) => `${f.name} ❤ ${f.hp}`).join(" · ") : "nenhum";
+  const fallenTxt = fallen.length ? fallen.map((f) => f.name).join(" · ") : "nenhuma";
+  const label = side === "a" ? "Você" : "Inimigo";
+  return `<div class="bresult-side"><b>${label} — sobreviventes:</b> ${esc(aliveTxt)}<br><b>Baixas:</b> ${esc(fallenTxt)}</div>`;
+}
+
 function showResult(): void {
   if (!battle) return;
   const resEl = document.getElementById("battle-result");
   if (resEl) {
     const cls = battle.result.winner === "a" ? "win" : battle.result.winner === "b" ? "lose" : "drawres";
-    resEl.innerHTML = `<h2 class="result ${cls}">${battle.label}</h2>`;
+    resEl.innerHTML = `<h2 class="result ${cls}">${battle.label}</h2>
+      <div class="bresult-sides">${finalTeamHtml("a", battle.result.endA)}${finalTeamHtml("b", battle.result.endB)}</div>`;
   }
   const actEl = document.getElementById("battle-actions");
   if (actEl) actEl.innerHTML = `<button class="btn primary" id="continue-btn" data-act="continue" ${runSave === "saving" ? "disabled" : ""}>Continuar</button>`;

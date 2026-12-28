@@ -305,7 +305,7 @@ function homeHtml(): string {
     (av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${av}</button>`,
   ).join("");
   const deckErr = validateDeck(a.deck, a.collection);
-  const canContinue = !!savedRun && savedRun.v === APP_VERSION;
+  const canContinue = !!savedRun && !!savedRun.state;
   return `<header>
     ${brandHtml()}
     <div class="hstats">
@@ -568,7 +568,11 @@ async function loadSavedRun(): Promise<void> {
   const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
   if (account !== acc) return;
   const run = res.ok ? (res.data.run as { v?: string; at?: number; state?: SavedTournamentState } | null) : null;
-  savedRun = run && run.v === APP_VERSION && run.state ? { v: run.v, at: run.at ?? 0, state: run.state } : null;
+  if (run && run.state && run.v && run.v !== APP_VERSION) {
+    console.warn(`[torneio] save da versão ${run.v} será migrado para ${APP_VERSION}`);
+  }
+  // Aceita save de qualquer versão: restoreTournamentState migra campos ausentes.
+  savedRun = run && run.state ? { v: run.v ?? "?", at: run.at ?? 0, state: run.state } : null;
   if (screen === "home") render();
 }
 
@@ -697,9 +701,10 @@ function abandonRun(): void {
 
 function continueTournament(): void {
   if (!account) return;
-  const run = savedRun && savedRun.v === APP_VERSION ? savedRun : null;
+  const run = savedRun && savedRun.state ? savedRun : null;
   const t = run ? restoreTournamentState(run.state) : null;
   if (!t || t.finished) {
+    console.error("[torneio] não foi possível continuar o save; motivo acima", run?.v ?? "sem save");
     homeMsg = "err:O torneio salvo não pôde ser continuado. Comece um novo.";
     clearSavedRun();
     render();

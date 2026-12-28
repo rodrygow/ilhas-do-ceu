@@ -975,6 +975,7 @@ class Match {
   levelDraft = null;
   portalPending = 0;
   portalOffer = null;
+  portalChoices = new Map;
   constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
@@ -1156,6 +1157,8 @@ class Match {
       for (const e of entries) {
         if (e.inst.stars >= 3)
           continue;
+        if (e.inst.unitId === PORTAL_ID)
+          continue;
         const key = `${e.inst.unitId}:${e.inst.stars}`;
         const list = groups.get(key) ?? [];
         list.push(e);
@@ -1198,10 +1201,24 @@ class Match {
     const inst = this.hand[handIndex];
     if (!inst || inst.unitId !== PORTAL_ID)
       return false;
-    const choices = this.rollPortalChoices();
-    if (choices.length === 0)
-      return false;
-    this.portalOffer = { uid: inst.uid, choices };
+    for (const uid of [...this.portalChoices.keys()]) {
+      if (!this.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID))
+        this.portalChoices.delete(uid);
+    }
+    let choices = this.portalChoices.get(inst.uid);
+    if (!choices || choices.length === 0) {
+      choices = this.rollPortalChoices();
+      if (choices.length === 0)
+        return false;
+      this.portalChoices.set(inst.uid, [...choices]);
+    } else {
+      const reordered = [...choices];
+      shuffle(reordered, this.rand);
+      if (reordered.join(",") === choices.join(","))
+        reordered.push(reordered.shift());
+      choices = reordered;
+    }
+    this.portalOffer = { uid: inst.uid, choices: [...choices] };
     return true;
   }
   rollPortalChoices() {
@@ -1242,6 +1259,7 @@ class Match {
       return false;
     }
     this.portalOffer = null;
+    this.portalChoices.delete(uid);
     this.hand.splice(idx, 1);
     this.hand.push({ uid: this.nextUid++, unitId: cardId, stars: 1 });
     this.mergeHuman();
@@ -1995,7 +2013,8 @@ function saveTournamentState(t) {
       refreshes: t.match.refreshesThisRound,
       levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
       portalPending: t.match.portalPending,
-      portalOffer: t.match.portalOffer ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] } : null
+      portalOffer: t.match.portalOffer ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] } : null,
+      portalChoices: t.match.hand.filter((u) => u.unitId === PORTAL_ID).map((u) => ({ uid: u.uid, choices: [...t.match.portalChoices.get(u.uid) ?? []] })).filter((e) => e.choices.length > 0)
     },
     entrants: t.entrants.map((e) => ({
       id: e.id,
@@ -2038,21 +2057,43 @@ function intIn(v, min, max) {
     return null;
   return n;
 }
-function parseUnits(raw, max, allowPortal = false) {
-  if (!Array.isArray(raw) || raw.length > max)
+function parseUnits(raw, max, allowPortal = false, label = "unidades") {
+  if (!Array.isArray(raw)) {
+    console.error(`[torneio] save inválido: ${label} não é lista`);
     return null;
+  }
+  let list = raw;
+  if (list.length > max) {
+    console.warn(`[torneio] save migrado: ${label} com ${list.length} itens, cortando para ${max}`);
+    list = list.slice(0, max);
+  }
   const out = [];
-  for (const r of raw) {
-    if (!isObj(r))
-      return null;
+  for (const r of list) {
+    if (!isObj(r)) {
+      console.warn(`[torneio] save migrado: entrada inválida em ${label} ignorada`);
+      continue;
+    }
     const uid = intIn(r.uid, 1, 1e9);
     const isPortal = r.unitId === PORTAL_ID;
     const unitId = typeof r.unitId === "string" && (UNIT_BY_ID[r.unitId] || allowPortal && isPortal) ? r.unitId : null;
-    const stars = intIn(r.stars, 1, 3);
-    if (uid === null || !unitId || stars === null)
-      return null;
-    if (isPortal && (!allowPortal || stars !== 1))
-      return null;
+    if (uid === null || !unitId) {
+      console.warn(`[torneio] save migrado: unidade inválida em ${label} ignorada`);
+      continue;
+    }
+    let stars = intIn(r.stars, 1, 3);
+    if (isPortal) {
+      if (!allowPortal) {
+        console.warn(`[torneio] save migrado: Portal fora da mão ignorado em ${label}`);
+        continue;
+      }
+      if (stars !== 1)
+        console.warn(`[torneio] save migrado: Portal ★${stars ?? "?"} normalizado para ★1`);
+      stars = 1;
+    }
+    if (stars === null) {
+      console.warn(`[torneio] save migrado: estrelas inválidas em ${label} ignoradas`);
+      continue;
+    }
     const inst = { uid, unitId, stars };
     if (Array.isArray(r.items) && r.items.length > 0) {
       const items = r.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 4);
@@ -2064,32 +2105,40 @@ function parseUnits(raw, max, allowPortal = false) {
   return out;
 }
 function restoreTournamentState(raw) {
-  if (!isObj(raw))
+  const fail = (reason) => {
+    console.error(`[torneio] save rejeitado: ${reason}`);
     return null;
+  };
+  if (!isObj(raw))
+    return fail("estado não é objeto");
   const seed = intIn(raw.seed, 0, 4294967295);
   const phase = raw.phase;
   if (seed === null)
-    return null;
+    return fail("seed inválido");
   if (phase !== "grupos" && phase !== "vidas")
-    return null;
+    return fail("fase inválida: " + String(phase));
   const m = raw.match;
   if (!isObj(m))
-    return null;
+    return fail("match ausente");
   const round = intIn(m.round, 1, MAX_LIVES_ROUNDS);
   const gold = intIn(m.gold, 0, 999);
-  if (round === null || gold === null)
-    return null;
-  if (!Array.isArray(m.shop) || m.shop.length > 5)
-    return null;
+  if (round === null)
+    return fail("rodada inválida: " + String(m.round));
+  if (gold === null)
+    return fail("ouro inválido: " + String(m.gold));
+  if (!Array.isArray(m.shop))
+    return fail("loja ausente");
   const shop = [];
   for (let i = 0;i < 5; i++) {
     const id = m.shop[i];
     shop.push(typeof id === "string" && UNIT_BY_ID[id] ? id : null);
   }
-  const hand = parseUnits(m.hand, HAND_SIZE, true);
-  const field = parseUnits(m.field, 6);
-  if (!hand || !field)
-    return null;
+  const hand = parseUnits(m.hand, HAND_SIZE, true, "mão");
+  const field = parseUnits(m.field, 6, false, "campo");
+  if (!hand)
+    return fail("mão inválida");
+  if (!field)
+    return fail("campo inválido");
   const items = Array.isArray(m.items) ? m.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 20) : [];
   let deck = null;
   if (Array.isArray(m.deck)) {
@@ -2097,15 +2146,17 @@ function restoreTournamentState(raw) {
   }
   const matchNextUid = intIn(m.nextUid, 1, 1e9) ?? 1;
   if (!Array.isArray(raw.entrants) || raw.entrants.length !== 16)
-    return null;
+    return fail("participantes inválidos");
   const entrants = [];
   for (const e of raw.entrants) {
     if (!isObj(e))
-      return null;
+      return fail("participante não é objeto");
     const id = typeof e.id === "string" && e.id ? e.id.slice(0, 16) : null;
-    const team = parseUnits(e.team, 10);
-    if (!id || !team)
-      return null;
+    const team = parseUnits(e.team, 10, false, "time de participante");
+    if (!id)
+      return fail("participante sem id");
+    if (!team)
+      return fail(`time inválido do participante ${id}`);
     const group = e.group === "B" ? "B" : "A";
     const entrant = {
       id,
@@ -2132,7 +2183,7 @@ function restoreTournamentState(raw) {
   }
   const human = entrants.find((e) => e.human);
   if (!human || entrants.filter((e) => e.human).length !== 1)
-    return null;
+    return fail("jogador humano ausente ou duplicado");
   const t = new Tournament(seed, { nickname: human.name, avatar: human.avatar, level: human.level }, deck);
   t.entrants = entrants;
   t.human = human;
@@ -2141,7 +2192,7 @@ function restoreTournamentState(raw) {
     B: entrants.filter((e) => e.group === "B")
   };
   if (t.groups.A.length !== GROUP_SIZE || t.groups.B.length !== GROUP_SIZE)
-    return null;
+    return fail("grupos com tamanho inválido");
   const byId = new Map(entrants.map((e) => [e.id, e]));
   const pairings = [];
   if (Array.isArray(raw.pairings)) {
@@ -2171,12 +2222,13 @@ function restoreTournamentState(raw) {
   if (raw.resolved !== undefined && raw.resolved !== null) {
     const rv = raw.resolved;
     if (!isObj(rv))
-      return null;
+      return fail("resultado gravado inválido");
     const rRound = intIn(rv.round, 1, MAX_LIVES_ROUNDS);
     const rPhase = rv.phase === "grupos" || rv.phase === "vidas" ? rv.phase : null;
     const rWinner = rv.winner === "a" || rv.winner === "b" || rv.winner === "draw" ? rv.winner : null;
-    if (rRound === null || rPhase === null || rWinner === null || rRound !== round || rPhase !== phase)
-      return null;
+    if (rRound === null || rPhase === null || rWinner === null || rRound !== round || rPhase !== phase) {
+      return fail("resultado gravado não bate com a rodada/fase");
+    }
     t.resolved = {
       round: rRound,
       phase: rPhase,
@@ -2207,17 +2259,38 @@ function restoreTournamentState(raw) {
   t.match.refreshesThisRound = intIn(m.refreshes, 0, 99) ?? 0;
   t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
   t.match.portalOffer = null;
-  if (isObj(m.portalOffer)) {
-    const uid = intIn(m.portalOffer.uid, 1, 1e9);
-    const rawChoices = Array.isArray(m.portalOffer.choices) ? m.portalOffer.choices : [];
+  t.match.portalChoices = new Map;
+  const portalInHand = (uid) => uid !== null && t.match.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID);
+  const readChoices = (rawChoices) => {
     const choices = [];
+    if (!Array.isArray(rawChoices))
+      return choices;
     for (const x of rawChoices.slice(0, 3)) {
       if (typeof x === "string" && UNIT_BY_ID[x] && !choices.includes(x))
         choices.push(x);
     }
-    const portalInHand = t.match.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID);
-    if (uid !== null && portalInHand && choices.length > 0)
+    return choices;
+  };
+  if (Array.isArray(m.portalChoices)) {
+    for (const entry of m.portalChoices.slice(0, 20)) {
+      if (!isObj(entry))
+        continue;
+      const uid = intIn(entry.uid, 1, 1e9);
+      const choices = readChoices(entry.choices);
+      if (portalInHand(uid) && uid !== null && choices.length > 0)
+        t.match.portalChoices.set(uid, choices);
+    }
+  }
+  if (isObj(m.portalOffer)) {
+    const uid = intIn(m.portalOffer.uid, 1, 1e9);
+    const choices = readChoices(m.portalOffer.choices);
+    if (portalInHand(uid) && uid !== null && choices.length > 0) {
       t.match.portalOffer = { uid, choices };
+      if (!t.match.portalChoices.has(uid))
+        t.match.portalChoices.set(uid, [...choices]);
+    } else {
+      console.warn("[torneio] save migrado: oferta de Portal aberta era inválida e foi fechada");
+    }
   }
   t.match.levelDraft = null;
   if (Array.isArray(m.levelDraft)) {
@@ -2249,7 +2322,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.5";
+var APP_VERSION = "1.3.6";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -2442,7 +2515,7 @@ function homeHtml() {
   const draft = profileDraft ?? { nickname: a.nickname, avatar: a.avatar };
   const avatars = AVATARS.map((av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${av}</button>`).join("");
   const deckErr = validateDeck(a.deck, a.collection);
-  const canContinue = !!savedRun && savedRun.v === APP_VERSION;
+  const canContinue = !!savedRun && !!savedRun.state;
   return `<header>
     ${brandHtml()}
     <div class="hstats">
@@ -2693,7 +2766,10 @@ async function loadSavedRun() {
   if (account !== acc)
     return;
   const run = res.ok ? res.data.run : null;
-  savedRun = run && run.v === APP_VERSION && run.state ? { v: run.v, at: run.at ?? 0, state: run.state } : null;
+  if (run && run.state && run.v && run.v !== APP_VERSION) {
+    console.warn(`[torneio] save da versão ${run.v} será migrado para ${APP_VERSION}`);
+  }
+  savedRun = run && run.state ? { v: run.v ?? "?", at: run.at ?? 0, state: run.state } : null;
   if (screen === "home")
     render();
 }
@@ -2818,9 +2894,10 @@ function abandonRun() {
 function continueTournament() {
   if (!account)
     return;
-  const run = savedRun && savedRun.v === APP_VERSION ? savedRun : null;
+  const run = savedRun && savedRun.state ? savedRun : null;
   const t = run ? restoreTournamentState(run.state) : null;
   if (!t || t.finished) {
+    console.error("[torneio] não foi possível continuar o save; motivo acima", run?.v ?? "sem save");
     homeMsg = "err:O torneio salvo não pôde ser continuado. Comece um novo.";
     clearSavedRun();
     render();

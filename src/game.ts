@@ -110,6 +110,7 @@ export class Match {
   levelDraft: ItemId[] | null = null; // escolha de item pendente ao subir o nível da loja
   portalPending = 0; // Portais esperando espaço na mão
   portalOffer: { uid: number; choices: string[] } | null = null; // escolha do Portal aberta
+  portalChoices = new Map<number, string[]>(); // opções sorteadas por Portal (não muda ao fechar/abrir)
 
   constructor(
     seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -319,6 +320,7 @@ export class Match {
       const groups = new Map<string, typeof entries>();
       for (const e of entries) {
         if (e.inst.stars >= 3) continue;
+        if (e.inst.unitId === PORTAL_ID) continue; // Portal nunca funde nem vira estrela
         const key = `${e.inst.unitId}:${e.inst.stars}`;
         const list = groups.get(key) ?? [];
         list.push(e);
@@ -358,13 +360,28 @@ export class Match {
   }
 
   // Abre a escolha do Portal: 1 entre 3 cartas elegíveis da partida.
+  // Fechar e abrir de novo mostra as mesmas 3 cartas, em outra ordem (sem reroll).
   openPortal(handIndex: number): boolean {
     if (this.portalOffer) return false;
     const inst = this.hand[handIndex];
     if (!inst || inst.unitId !== PORTAL_ID) return false;
-    const choices = this.rollPortalChoices();
-    if (choices.length === 0) return false;
-    this.portalOffer = { uid: inst.uid, choices };
+    // limpa escolhas de Portais que já saíram da mão
+    for (const uid of [...this.portalChoices.keys()]) {
+      if (!this.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID)) this.portalChoices.delete(uid);
+    }
+    let choices = this.portalChoices.get(inst.uid);
+    if (!choices || choices.length === 0) {
+      choices = this.rollPortalChoices();
+      if (choices.length === 0) return false;
+      this.portalChoices.set(inst.uid, [...choices]);
+    } else {
+      // mesma oferta, outra ordem
+      const reordered = [...choices];
+      shuffle(reordered, this.rand);
+      if (reordered.join(",") === choices.join(",")) reordered.push(reordered.shift()!);
+      choices = reordered;
+    }
+    this.portalOffer = { uid: inst.uid, choices: [...choices] };
     return true;
   }
 
@@ -405,6 +422,7 @@ export class Match {
       return false;
     }
     this.portalOffer = null;
+    this.portalChoices.delete(uid);
     this.hand.splice(idx, 1);
     this.hand.push({ uid: this.nextUid++, unitId: cardId, stars: 1 });
     this.mergeHuman();

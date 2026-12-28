@@ -1197,3 +1197,136 @@ console.log(`v1.3.4 ok: catalogo unico com ${CATALOG.length} unidades e ${UNITS.
   );
 }
 console.log("v1.3.5 ok: mao de 7, compra com fusao, portal e venda 1/3/9");
+
+// 12) v1.3.6: save/reload com mão 7/7 + Portal, Portal pendente, reabrir sem reroll e save antigo
+{
+  const ids6 = ["broto", "pedrinha", "asa", "musgo", "lobo", "tartaruga", "cabra"];
+
+  // Portal nunca funde nem vira estrela
+  const mPortalNoMerge = new Match(61);
+  mPortalNoMerge.startRound();
+  mPortalNoMerge.hand = [
+    { uid: 1, unitId: PORTAL_ID, stars: 1 },
+    { uid: 2, unitId: PORTAL_ID, stars: 1 },
+    { uid: 3, unitId: PORTAL_ID, stars: 1 },
+  ];
+  mPortalNoMerge.mergeHuman();
+  assert(
+    mPortalNoMerge.hand.length === 3 && mPortalNoMerge.hand.every((u) => u.unitId === PORTAL_ID && u.stars === 1),
+    "portal nao funde com portal",
+  );
+
+  // Reabrir o Portal: mesmas 3 opções, em outra ordem, sem reroll
+  const mReopen = new Match(62);
+  mReopen.startRound();
+  mReopen.hand = [{ uid: 70, unitId: PORTAL_ID, stars: 1 }];
+  assert(mReopen.openPortal(0), "portal abre para reabrir");
+  const firstChoices = [...mReopen.portalOffer!.choices];
+  mReopen.cancelPortal();
+  assert(mReopen.portalOffer === null && mReopen.hand.some((u) => u.uid === 70), "fechar mantem o portal");
+  assert(mReopen.openPortal(0), "portal reabre sem reroll");
+  const secondChoices = [...mReopen.portalOffer!.choices];
+  assert(
+    secondChoices.length === 3 &&
+      [...firstChoices].sort().join(",") === [...secondChoices].sort().join(",") &&
+      firstChoices.join(",") !== secondChoices.join(","),
+    "reabrir mostra as mesmas 3 opcoes em outra ordem",
+  );
+  mReopen.cancelPortal();
+  assert(mReopen.openPortal(0) && [...mReopen.portalOffer!.choices].sort().join(",") === [...firstChoices].sort().join(","), "terceira abertura mantem as mesmas opcoes");
+
+  // Save + reload: rodada 4, mão 7/7 com Portal na mão e oferta aberta
+  const t76 = new Tournament(2601, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  t76.startNextRound();
+  for (let r = 0; r < 3; r++) {
+    t76.resolveHumanFight();
+    t76.startNextRound();
+  }
+  assert(t76.match.round === 4, "torneio chega na rodada 4");
+  t76.match.gold = 20;
+  t76.match.human.field = [];
+  t76.match.hand = [
+    { uid: 7600, unitId: PORTAL_ID, stars: 1 },
+    ...ids6.slice(0, 6).map((id, k) => ({ uid: 7601 + k, unitId: id, stars: 1 as const })),
+  ];
+  assert(t76.match.hand.length === HAND_SIZE, "mao 7/7 com Portal");
+  assert(t76.match.openPortal(0), "abre Portal com mao 7/7");
+  const openChoices = [...t76.match.portalOffer!.choices];
+  const raw76 = JSON.stringify(saveTournamentState(t76));
+  const tr76 = restoreTournamentState(JSON.parse(raw76));
+  assert(!!tr76, "save com mao 7/7 e Portal na mao restaura");
+  assert(
+    tr76!.match.round === 4 &&
+      tr76!.match.hand.length === HAND_SIZE &&
+      tr76!.match.hand.some((u) => u.uid === 7600 && u.unitId === PORTAL_ID && u.stars === 1),
+    "reload mantem mao 7/7 e Portal",
+  );
+  assert(
+    !!tr76!.match.portalOffer &&
+      [...tr76!.match.portalOffer!.choices].sort().join(",") === [...openChoices].sort().join(","),
+    "reload mantem a oferta aberta do Portal",
+  );
+  tr76!.match.cancelPortal();
+  assert(
+    tr76!.match.openPortal(tr76!.match.hand.findIndex((u) => u.uid === 7600)) &&
+      [...tr76!.match.portalOffer!.choices].sort().join(",") === [...openChoices].sort().join(","),
+    "depois do reload o Portal reabre com as mesmas opcoes",
+  );
+  // Escolher a carta depois do reload consome o Portal e entra na mao
+  const pick76 = tr76!.match.portalOffer!.choices[0];
+  assert(tr76!.match.choosePortal(pick76), "escolhe carta do Portal depois do reload");
+  assert(
+    tr76!.match.hand.length <= HAND_SIZE && tr76!.match.hand.some((u) => u.unitId === pick76),
+    "carta escolhida entra na mao depois do reload",
+  );
+
+  // Save + reload com Portal pendente (mão cheia na fusão)
+  const tPend76 = new Tournament(2602, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  tPend76.startNextRound();
+  tPend76.match.gold = 20;
+  tPend76.match.hand = ids6.map((id, k) => ({ uid: 7700 + k, unitId: id, stars: 1 as const }));
+  tPend76.match.human.field = [
+    { uid: 7751, unitId: "faisca", stars: 1 },
+    { uid: 7752, unitId: "faisca", stars: 1 },
+  ];
+  tPend76.match.shop = ["faisca", null, null, null, null];
+  assert(tPend76.match.buy(0) && tPend76.match.portalPending === 1, "portal pendente antes do save");
+  const trPend76 = restoreTournamentState(JSON.parse(JSON.stringify(saveTournamentState(tPend76))));
+  assert(!!trPend76 && trPend76.match.portalPending === 1, "reload guarda Portal pendente");
+  assert(
+    trPend76!.match.sell("hand", 0) &&
+      trPend76!.match.portalPending === 0 &&
+      trPend76!.match.hand.some((u) => u.unitId === PORTAL_ID),
+    "Portal pendente restaurado entra ao liberar espaco",
+  );
+
+  // Save v1.3.5 com Portal ★2 (bug antigo) é migrado, não descartado
+  const legacy = JSON.parse(JSON.stringify(saveTournamentState(t76))) as any;
+  delete legacy.match.portalChoices;
+  delete legacy.match.portalOffer;
+  delete legacy.match.portalPending;
+  legacy.match.hand = [
+    { uid: 7800, unitId: PORTAL_ID, stars: 2 },
+    ...ids6.slice(0, 6).map((id, k) => ({ uid: 7801 + k, unitId: id, stars: 1 })),
+  ];
+  const trLegacy = restoreTournamentState(legacy);
+  assert(!!trLegacy, "save v1.3.5 com Portal ★2 ainda restaura");
+  assert(
+    trLegacy!.match.hand.length === HAND_SIZE &&
+      trLegacy!.match.hand.some((u) => u.uid === 7800 && u.unitId === PORTAL_ID && u.stars === 1),
+    "Portal ★2 do save antigo vira Portal ★1",
+  );
+  assert(trLegacy!.match.portalPending === 0 && trLegacy!.match.portalOffer === null, "campos ausentes do save antigo usam padrao");
+  const openLegacy = trLegacy!.match.openPortal(trLegacy!.match.hand.findIndex((u) => u.uid === 7800));
+  assert(openLegacy && trLegacy!.match.portalOffer!.choices.length === 3, "Portal migrado abre normalmente");
+
+  // Save muito antigo (v1.3.3): sem campos de Portal, mão 6 e versão anterior
+  const old = JSON.parse(JSON.stringify(saveTournamentState(t76))) as any;
+  delete old.match.portalChoices;
+  delete old.match.portalOffer;
+  delete old.match.portalPending;
+  old.match.hand = old.match.hand.filter((u: any) => u.unitId !== PORTAL_ID).slice(0, 6);
+  const trOld = restoreTournamentState(old);
+  assert(!!trOld && trOld.match.hand.length === 6, "save antigo sem Portal restaura");
+}
+console.log("v1.3.6 ok: save/reload com mao 7/7, Portal sem fusao, reabrir sem reroll e save antigo");

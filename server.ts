@@ -606,17 +606,17 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     if (state === null || state === undefined) {
       delete acc!.run;
     } else {
-      if (str(body.v) !== APP_VERSION) {
-        delete acc!.run;
-        acc!.lastSeenAt = Date.now();
-        await persistAccount(all, key);
-        return json({ error: "Versão incompatível. O torneio salvo foi apagado." }, 409);
-      }
       const encoded = JSON.stringify(state);
       if (!state || typeof state !== "object" || Array.isArray(state) || encoded.length > MAX_RUN_CHARS) {
+        // Não apaga o save anterior: só recusa o estado inválido.
+        console.error(`[torneio] save recusado para ${key}: estado inválido (${encoded?.length ?? 0} chars)`);
         return json({ error: "Estado do torneio inválido." }, 400);
       }
-      acc!.run = { v: APP_VERSION, at: Date.now(), state };
+      // Sempre guarda a versão que enviou o save. Versão diferente da do servidor
+      // não apaga nada: o cliente migra o estado ao continuar.
+      const v = str(body.v) || APP_VERSION;
+      if (v !== APP_VERSION) console.warn(`[torneio] save de versão ${v} recebido no servidor ${APP_VERSION} (${key})`);
+      acc!.run = { v, at: Date.now(), state };
     }
     acc!.lastSeenAt = Date.now();
     await persistAccount(all, key);
@@ -625,12 +625,14 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
 
   if (path === "/api/tournament/load" && req.method === "POST") {
     let run = acc!.run ?? null;
-    if (run && (run.v !== APP_VERSION || !run.state || typeof run.state !== "object")) {
+    if (run && (!run.state || typeof run.state !== "object" || Array.isArray(run.state))) {
+      // Só descarta quando o estado está realmente corrompido. Versão diferente é migrada no cliente.
+      console.error(`[torneio] save corrompido descartado para ${key} (versão ${String(run.v)})`);
       delete acc!.run;
       run = null;
       await persistAccount(all, key);
     }
-    return json({ run: run ? { v: run.v, at: run.at, state: run.state } : null });
+    return json({ run: run ? { v: typeof run.v === "string" && run.v ? run.v : APP_VERSION, at: run.at, state: run.state } : null });
   }
 
   // Partidas assíncronas: salva o time que o jogador levou para a luta.

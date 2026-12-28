@@ -404,6 +404,11 @@ var KEYWORD_TEXT = {
   ultimo_suspiro: "Último suspiro — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório.",
   furtivo: "Furtivo — não pode ser alvo de ataques enquanto houver outro aliado visível vivo; perde o Furtivo ao atacar. Se todos os aliados estiverem furtivos, podem ser alvos."
 };
+var ABILITY_TEXT = {
+  cura: "Cura — no início do combate e/ou ao atacar, cura o aliado vivo com maior HP faltando (maxHp - hp), sem passar do HP máximo. Desempate pela ordem do tabuleiro. Se ninguém estiver ferido, não cura.",
+  invocar: "Invocar — coloca uma ficha no campo quando a carta morre ou quando é jogada. A ficha herda classe e raça, e os atributos multiplicam pelas estrelas. Campo cheio não invoca.",
+  ao_jogar: "Ao Jogar — efeito que dispara uma vez por rodada, quando a carta entra no campo pela primeira vez. Reposicionar a carta não dispara de novo."
+};
 var KEYWORD_NAME = {
   provocar: "Provocar",
   rajada: "Rajada",
@@ -703,6 +708,20 @@ function cloneAll(list) {
   return list.map((f) => ({ ...f }));
 }
 var MAX_FIELD_SIZE = 6;
+function pickHealTarget(own) {
+  let best = null;
+  let bestMissing = 0;
+  for (const f of own) {
+    if (f.hp <= 0 || f.hp >= f.maxHp)
+      continue;
+    const missing = f.maxHp - f.hp;
+    if (!best || missing > bestMissing) {
+      best = f;
+      bestMissing = missing;
+    }
+  }
+  return best;
+}
 function simulate(teamA, teamB, seed, round) {
   const rand = rng(seed);
   const A = teamA.map(makeFighter);
@@ -886,17 +905,7 @@ function simulate(teamA, teamB, seed, round) {
       }
     }
   };
-  const mostWounded = (own) => {
-    const living = own.filter((f) => f.hp > 0 && f.hp < f.maxHp);
-    if (living.length === 0)
-      return null;
-    let best = living[0];
-    for (const f of living) {
-      if (f.hp < best.hp || f.hp === best.hp && f.hp / f.maxHp < best.hp / best.maxHp)
-        best = f;
-    }
-    return best;
-  };
+  const mostWounded = (own) => pickHealTarget(own);
   const healAlly = (own, amount) => {
     const t = mostWounded(own);
     if (!t || amount <= 0)
@@ -912,8 +921,15 @@ function simulate(teamA, teamB, seed, round) {
       if (f.hp <= 0 || !f.cura || !f.cura.inicio)
         continue;
       const { target, healed } = healAlly(own, f.cura.inicio);
-      if (!target || healed <= 0)
+      if (!target || healed <= 0) {
+        steps.push({
+          text: `${f.name} (Cura): nenhum aliado ferido, não cura`,
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: f.uid, damage: 0, healed: 0, blocked: false, killed: false }
+        });
         continue;
+      }
       const text = `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)`;
       steps.push({
         text,
@@ -1019,6 +1035,8 @@ function simulate(teamA, teamB, seed, round) {
           if (ct && ch > 0) {
             healed = ch;
             parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
+          } else {
+            parts.push(`${attacker.name} (Cura): nenhum aliado ferido, não cura`);
           }
         }
         text = parts.join(" · ");
@@ -1043,6 +1061,8 @@ function simulate(teamA, teamB, seed, round) {
           if (ct && ch > 0) {
             healed += ch;
             parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
+          } else {
+            parts.push(`${attacker.name} (Cura): nenhum aliado ferido, não cura`);
           }
         }
         const extra = [];
@@ -2569,7 +2589,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.7.1";
+var APP_VERSION = "1.3.8";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3460,8 +3480,14 @@ function synergyHtml() {
   </section>`;
 }
 function helperHtml() {
-  const ids = UNITS.map((u) => u.id).join(", ");
-  const kws = Object.keys(KEYWORD_TEXT).map((k) => `<li><b>${KEYWORD_NAME[k]}</b> — ${KEYWORD_TEXT[k].split("—")[1].trim()}</li>`).join("");
+  const artNames = UNITS.map((u) => u.name).join(", ");
+  const kws = [
+    ...Object.keys(KEYWORD_TEXT).map((k) => `<li><b>${KEYWORD_NAME[k]}</b> — ${KEYWORD_TEXT[k].split("—")[1].trim()}</li>`),
+    ...Object.values(ABILITY_TEXT).map((t) => {
+      const [name, ...rest] = t.split("—");
+      return `<li><b>${name.trim()}</b> — ${rest.join("—").trim()}</li>`;
+    })
+  ].join("");
   const r = match.rules;
   const ruleCls = CLASSES.filter((c) => r.classes.includes(c.id)).map((c) => `<span class="cls cls-${c.id}">${c.icon} ${c.name}</span>`).join("");
   const ruleRaces = RACES.filter((x) => r.races.includes(x.id)).map((x) => `<span class="cls cls-${x.id}">${x.icon} ${x.name}</span>`).join("");
@@ -3507,8 +3533,8 @@ function helperHtml() {
     </section>
     <section class="panel">
       <h2>Suas artes</h2>
-      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 3:4). Sem arte, aparece o emoji.</p>
-      <p class="ids">${ids}</p>
+      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte da própria carta, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 3:4). Sem arte, aparece o emoji.</p>
+      <p class="ids">${esc(artNames)}</p>
     </section>
   </aside>`;
 }

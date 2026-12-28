@@ -6,6 +6,7 @@ import {
   CLASSES,
   CLASS_BY_ID,
   ITEM_BY_ID,
+  ABILITY_TEXT,
   KEYWORD_NAME,
   KEYWORD_TEXT,
   RACE_BY_ID,
@@ -1050,10 +1051,15 @@ function synergyHtml(): string {
 }
 
 function helperHtml(): string {
-  const ids = UNITS.map((u) => u.id).join(", ");
-  const kws = (Object.keys(KEYWORD_TEXT) as Keyword[])
-    .map((k) => `<li><b>${KEYWORD_NAME[k]}</b> — ${KEYWORD_TEXT[k].split("—")[1].trim()}</li>`)
-    .join("");
+  const artNames = UNITS.map((u) => u.name).join(", ");
+  const kws = [
+    ...(Object.keys(KEYWORD_TEXT) as Keyword[])
+      .map((k) => `<li><b>${KEYWORD_NAME[k]}</b> — ${KEYWORD_TEXT[k].split("—")[1].trim()}</li>`),
+    ...Object.values(ABILITY_TEXT).map((t) => {
+      const [name, ...rest] = t.split("—");
+      return `<li><b>${name.trim()}</b> — ${rest.join("—").trim()}</li>`;
+    }),
+  ].join("");
   const r = match.rules;
   const ruleCls = CLASSES.filter((c) => r.classes.includes(c.id))
     .map((c) => `<span class="cls cls-${c.id}">${c.icon} ${c.name}</span>`)
@@ -1105,8 +1111,8 @@ function helperHtml(): string {
     </section>
     <section class="panel">
       <h2>Suas artes</h2>
-      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte do seu id, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 3:4). Sem arte, aparece o emoji.</p>
-      <p class="ids">${ids}</p>
+      <p class="muted">Suas imagens em <code>public/assets/units/</code> aparecem nas cartas. A carta usa a arte da própria carta, ou a arte de outra carta do mesmo tema (PNG, JPG ou WebP, 3:4). Sem arte, aparece o emoji.</p>
+      <p class="ids">${esc(artNames)}</p>
     </section>
   </aside>`;
 }

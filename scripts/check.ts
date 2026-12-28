@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { CATALOG, TOKEN_UNITS, UNITS, UNIT_BY_ID } from "../src/catalog";
 import {
+  ABILITY_TEXT,
   CLASSES,
   CLASS_BY_ID,
   ITEM_BY_ID,
@@ -14,6 +15,7 @@ import {
   makeFighter,
   makeRules,
   mergeTeam,
+  pickHealTarget,
   simulate,
   statsFor,
   synergiesFor,
@@ -1610,3 +1612,66 @@ console.log("v1.3.7 ok: Furtivo, Cura, Invocar, Ao Jogar, artes de urso e nomes 
   assert(!openingHeal || !openingHeal.text.includes("0❤"), "cura no inicio nao registra 0❤");
 }
 console.log("v1.3.7.1 ok: cura sem 0❤, sem auto-ataque e painel final coerente");
+
+// 15) v1.3.8: cura no aliado com maior HP faltando, desempate por ordem,
+// e "Como jogar" com definicoes de Cura, Invocar e Ao Jogar
+{
+  // Aliado com HP baixo ja cheio fica de fora; vence quem tem maior HP faltando.
+  const p1 = pickHealTarget([
+    { uid: 1, hp: 2, maxHp: 2 }, // HP baixo, mas ja cheio
+    { uid: 2, hp: 3, maxHp: 8 }, // faltam 5
+    { uid: 3, hp: 1, maxHp: 2 }, // faltando 1
+  ]);
+  assert(!!p1 && p1.uid === 2, "cura mira maior HP faltando, nao menor HP absoluto");
+  // Empate no maior HP faltando: vence a ordem do tabuleiro.
+  const p2 = pickHealTarget([
+    { uid: 10, hp: 3, maxHp: 6 }, // faltam 3
+    { uid: 11, hp: 1, maxHp: 4 }, // faltam 3
+  ]);
+  assert(!!p2 && p2.uid === 10, "desempate da cura pela ordem do tabuleiro");
+  // Morto e cheio nunca sao alvo.
+  const p3 = pickHealTarget([
+    { uid: 20, hp: 0, maxHp: 9 },
+    { uid: 21, hp: 4, maxHp: 4 },
+    { uid: 22, hp: 4, maxHp: 5 },
+  ]);
+  assert(!!p3 && p3.uid === 22, "cura ignora morto e aliado cheio");
+  assert(
+    pickHealTarget([{ uid: 30, hp: 2, maxHp: 2 }, { uid: 31, hp: 5, maxHp: 5 }]) === null,
+    "ninguem ferido: cura nao escolhe alvo",
+  );
+
+  // Simulacao: aliado com HP baixo ja cheio no campo nao rouba a cura.
+  const rH = simulate(
+    [
+      { uid: 1, unitId: "hero_vento", stars: 1 }, // paga 1❤ na abertura
+      { uid: 2, unitId: "asa", stars: 1 }, // 1/1 cheio (HP baixo)
+      { uid: 3, unitId: "curandeira", stars: 1 },
+    ],
+    [{ uid: 4, unitId: "pedrinha", stars: 1 }],
+    13,
+    1,
+  );
+  const healOpen = rH.steps.find((s) => s.text.includes("(Cura) cura"));
+  assert(!!healOpen && healOpen.text.includes("em Avatar do Vento"), "cura no mais ferido com aliado de HP baixo ja cheio no campo");
+  assert(!!healOpen && !healOpen.text.includes("em Asa de Brisa"), "aliado cheio de HP baixo nao recebe cura");
+
+  // Simulacao sem ninguem ferido: nao cura e registra no log, sem "cura 0❤".
+  const rNo = simulate(
+    [{ uid: 1, unitId: "curandeira", stars: 1 }],
+    [{ uid: 2, unitId: "pedrinha", stars: 1 }],
+    14,
+    1,
+  );
+  const noHeal = rNo.steps.find((s) => s.text.includes("(Cura)"));
+  assert(!!noHeal && noHeal.text.includes("não cura") && !noHeal.text.includes("cura 0❤"), "sem alguem ferido, cura nao cura e registra no log");
+
+  // Definicoes de Cura, Invocar e Ao Jogar no "Como jogar".
+  assert(
+    ABILITY_TEXT.cura.includes("maior HP faltando") &&
+      ABILITY_TEXT.invocar.includes("ficha") &&
+      ABILITY_TEXT.ao_jogar.includes("uma vez por rodada"),
+    "definicoes de Cura, Invocar e Ao Jogar",
+  );
+}
+console.log("v1.3.8 ok: cura no maior HP faltando, palavras-chave e artes sem IDs antigos");

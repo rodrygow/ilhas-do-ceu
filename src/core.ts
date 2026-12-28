@@ -75,6 +75,14 @@ export const KEYWORD_TEXT: Record<Keyword, string> = {
   furtivo: "Furtivo — não pode ser alvo de ataques enquanto houver outro aliado visível vivo; perde o Furtivo ao atacar. Se todos os aliados estiverem furtivos, podem ser alvos.",
 };
 
+// Habilidades que não são palavras-chave de combate, mas aparecem na lista
+// de palavras-chave do "Como jogar".
+export const ABILITY_TEXT: Record<"cura" | "invocar" | "ao_jogar", string> = {
+  cura: "Cura — no início do combate e/ou ao atacar, cura o aliado vivo com maior HP faltando (maxHp - hp), sem passar do HP máximo. Desempate pela ordem do tabuleiro. Se ninguém estiver ferido, não cura.",
+  invocar: "Invocar — coloca uma ficha no campo quando a carta morre ou quando é jogada. A ficha herda classe e raça, e os atributos multiplicam pelas estrelas. Campo cheio não invoca.",
+  ao_jogar: "Ao Jogar — efeito que dispara uma vez por rodada, quando a carta entra no campo pela primeira vez. Reposicionar a carta não dispara de novo.",
+};
+
 export const KEYWORD_NAME: Record<Keyword, string> = {
   provocar: "Provocar",
   rajada: "Rajada",
@@ -554,6 +562,22 @@ function cloneAll(list: Fighter[]): Fighter[] {
 
 const MAX_FIELD_SIZE = 6;
 
+// Cura: escolhe o aliado vivo com maior HP faltando (maxHp - hp).
+// Empate: vence quem aparece primeiro no tabuleiro (ordem estável).
+export function pickHealTarget<T extends { hp: number; maxHp: number }>(own: T[]): T | null {
+  let best: T | null = null;
+  let bestMissing = 0;
+  for (const f of own) {
+    if (f.hp <= 0 || f.hp >= f.maxHp) continue;
+    const missing = f.maxHp - f.hp;
+    if (!best || missing > bestMissing) {
+      best = f;
+      bestMissing = missing;
+    }
+  }
+  return best;
+}
+
 // Simulação determinística. Lado "a" = time do jogador (quando for o caso).
 // Cada lado ataca em ordem, da esquerda para a direita (índice 0 → último), e volta ao começo.
 export function simulate(
@@ -741,18 +765,10 @@ export function simulate(
       }
     }
   };
-  // Cura: no início do combate, o aliado mais ferido (vivo) recebe a cura,
-  // sem passar do HP máximo e sem reviver morto.
-  // Só entra o aliado vivo e ferido (hp < maxHp): nunca alvo cheio, nunca morto.
-  const mostWounded = (own: Fighter[]): Fighter | null => {
-    const living = own.filter((f) => f.hp > 0 && f.hp < f.maxHp);
-    if (living.length === 0) return null;
-    let best = living[0];
-    for (const f of living) {
-      if (f.hp < best.hp || (f.hp === best.hp && f.hp / f.maxHp < best.hp / best.maxHp)) best = f;
-    }
-    return best;
-  };
+  // Cura: alvo é o aliado vivo com maior HP faltando (maxHp - hp).
+  // Empate: vence quem aparece primeiro no tabuleiro. Nunca alvo cheio,
+  // nunca morto. Só entra quem está vivo e ferido (0 < hp < maxHp).
+  const mostWounded = (own: Fighter[]): Fighter | null => pickHealTarget(own);
   const healAlly = (own: Fighter[], amount: number): { target: Fighter | null; healed: number } => {
     const t = mostWounded(own);
     if (!t || amount <= 0) return { target: null, healed: 0 };
@@ -766,7 +782,15 @@ export function simulate(
     for (const f of own) {
       if (f.hp <= 0 || !f.cura || !f.cura.inicio) continue;
       const { target, healed } = healAlly(own, f.cura.inicio);
-      if (!target || healed <= 0) continue;
+      if (!target || healed <= 0) {
+        steps.push({
+          text: `${f.name} (Cura): nenhum aliado ferido, não cura`,
+          a: cloneAll(A),
+          b: cloneAll(B),
+          hit: { side, attacker: f.uid, target: f.uid, damage: 0, healed: 0, blocked: false, killed: false },
+        });
+        continue;
+      }
       const text = `${f.name} (Cura) cura ${healed}❤ em ${target.name} (${target.hp}❤)`;
       steps.push({
         text,
@@ -873,6 +897,8 @@ export function simulate(
           if (ct && ch > 0) {
             healed = ch;
             parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
+          } else {
+            parts.push(`${attacker.name} (Cura): nenhum aliado ferido, não cura`);
           }
         }
         text = parts.join(" · ");
@@ -895,6 +921,8 @@ export function simulate(
           if (ct && ch > 0) {
             healed += ch;
             parts.push(`${attacker.name} cura ${ch}❤ em ${ct.name} (${ct.hp}❤)`);
+          } else {
+            parts.push(`${attacker.name} (Cura): nenhum aliado ferido, não cura`);
           }
         }
         const extra: string[] = [];

@@ -39,7 +39,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", art: "faisca", aoJogar: "faisca" },
+      { id: "faisca", unitId: "faisca", name: "Faísca", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: [], icon: "⚡", aoJogar: "faisca" },
     ],
   },
   {
@@ -95,7 +95,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "besta",
     variants: [
-      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["furtivo"], icon: "🦊", art: "raposa" },
+      { id: "raposinha", unitId: "raposinha", name: "Raposinha Astuta", cost: 1, rarity: "comum", atk: 2, hp: 1, keywords: ["furtivo"], icon: "🦊" },
     ],
   },
   // nível 2
@@ -104,7 +104,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "ladina", unitId: "ladina", name: "Lâmina Furtiva", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada", "furtivo"], icon: "🗡️", art: "ladina" },
+      { id: "ladina", unitId: "ladina", name: "Lâmina Furtiva", cost: 2, rarity: "rara", atk: 2, hp: 2, keywords: ["rajada", "furtivo"], icon: "🗡️" },
     ],
   },
   {
@@ -112,7 +112,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "fera",
     race: "besta",
     variants: [
-      { id: "lobo", unitId: "lobo", name: "Lobo de Névoa", cost: 2, rarity: "comum", atk: 3, hp: 2, keywords: [], icon: "🐺", art: "lobo" },
+      { id: "lobo", unitId: "lobo", name: "Lobo de Névoa", cost: 2, rarity: "comum", atk: 3, hp: 2, keywords: [], icon: "🐺" },
     ],
   },
   {
@@ -177,7 +177,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "garca", unitId: "garca", name: "Garça de Papel", cost: 3, rarity: "rara", atk: 4, hp: 3, keywords: ["rajada"], icon: "🕊️", art: "garca" },
+      { id: "garca", unitId: "garca", name: "Garça de Papel", cost: 3, rarity: "rara", atk: 4, hp: 3, keywords: ["rajada"], icon: "🕊️" },
     ],
   },
   {
@@ -209,7 +209,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "raposa", unitId: "raposa", name: "Raposa Astral", cost: 3, rarity: "rara", atk: 3, hp: 3, keywords: ["rajada", "vampiro"], icon: "🦊", art: "raposa" },
+      { id: "raposa", unitId: "raposa", name: "Raposa Astral", cost: 3, rarity: "rara", atk: 3, hp: 3, keywords: ["rajada", "vampiro"], icon: "🦊" },
     ],
   },
   {
@@ -274,7 +274,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "fera",
     race: "besta",
     variants: [
-      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "🐺", art: "lobo", invocar: { trigger: "jogar", unitId: "ficha_lobo", atk: 2, hp: 1 } },
+      { id: "lobao", unitId: "lobao", name: "Lobo Alfa", cost: 4, rarity: "epica", atk: 5, hp: 5, keywords: ["rajada"], icon: "🐺", invocar: { trigger: "jogar", unitId: "ficha_lobo", atk: 2, hp: 1 } },
     ],
   },
   {
@@ -290,7 +290,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "arcanista", unitId: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨", art: "faisca" },
+      { id: "arcanista", unitId: "arcanista", name: "Arcanista Élfico", cost: 4, rarity: "rara", atk: 5, hp: 4, keywords: ["rajada"], icon: "✨" },
     ],
   },
   {
@@ -307,7 +307,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "ladina",
     race: "elfo",
     variants: [
-      { id: "mascaras", unitId: "mascaras", name: "Coroa das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "🎭", art: "ladina" },
+      { id: "mascaras", unitId: "mascaras", name: "Coroa das Máscaras", cost: 5, rarity: "lendaria", atk: 6, hp: 5, keywords: ["rajada", "vampiro", "ultimo_suspiro"], icon: "🎭" },
     ],
   },
   {
@@ -339,7 +339,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "feiticeira",
     race: "elfo",
     variants: [
-      { id: "arquimaga", unitId: "arquimaga", name: "Arcanista de Éter", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨", art: "garca" },
+      { id: "arquimaga", unitId: "arquimaga", name: "Arcanista de Éter", cost: 5, rarity: "epica", atk: 6, hp: 6, keywords: ["rajada"], icon: "✨" },
     ],
   },
   {
@@ -363,7 +363,7 @@ export const CATALOG: CatalogUnit[] = [
     cls: "fera",
     race: "elfo",
     variants: [
-      { id: "raposa_nove", unitId: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "🦊", art: "raposa" },
+      { id: "raposa_nove", unitId: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "🦊" },
     ],
   },
   // heróis neutros (sem arte: usa o emoji). 1 habilidade por herói.

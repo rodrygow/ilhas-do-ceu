@@ -178,12 +178,16 @@ gShop.gold = 1;
 assert(gShop.refreshCost() === 1 && gShop.refresh() && gShop.gold === 0, "na rodada 2 atualizar gasta 1");
 assert(!gShop.refresh() && gShop.gold === 0, "sem ouro nao atualiza");
 
-// artes do usuário usadas pelas cartas
+// artes do usuário usadas pelas cartas: só as duas novas dos ursos
 const artIds = new Set(UNITS.filter((u) => u.art).map((u) => u.art!));
-assert(artIds.size >= 6, "as 6 artes do usuario aparecem em cartas");
+assert(artIds.size === 2 && artIds.has("urso") && artIds.has("ursozinho"), "so as artes novas dos ursos aparecem em cartas");
 for (const art of artIds) {
   const ok = ["png", "jpg", "webp"].some((ext) => existsSync(`public/assets/units/${art}.${ext}`));
   assert(ok, `arquivo da arte ${art} existe`);
+}
+for (const old of ["faisca", "ladina", "lobo", "garca", "raposa"]) {
+  assert(!UNITS.some((u) => u.art === old), `nenhuma carta usa a arte antiga ${old}`);
+  assert(!["png", "jpg", "webp"].some((ext) => existsSync(`public/assets/units/${old}.${ext}`)), `arquivo antigo ${old} removido`);
 }
 
 const fMask = makeFighter({ uid: 1, unitId: "ladina", stars: 1, items: ["mascara"] });

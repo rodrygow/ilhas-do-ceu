@@ -544,8 +544,14 @@ function play(): void {
   runToken++;
   savePending = false;
   savedRun = null;
-  // Novo torneio apaga o torneio salvo anterior.
-  void api("/api/tournament/save", { username: account.username, pin: sessionPin, state: null });
+  // Novo torneio apaga o torneio salvo anterior. A limpeza entra na fila de
+  // saves para nunca chegar depois do primeiro save do torneio novo.
+  const clearUser = account.username;
+  const clearPin = sessionPin;
+  saveChain = saveChain
+    .then(() => api("/api/tournament/save", { username: clearUser, pin: clearPin, state: null }))
+    .then(() => undefined)
+    .catch(() => undefined);
   homeMsg = "";
   tour = new Tournament(
     (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -602,6 +608,11 @@ async function loadSavedRun(): Promise<void> {
   const acc = account;
   const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
   if (account !== acc) return;
+  if (!res.ok) {
+    console.error(
+      `[torneio] não foi possível carregar o save (status ${res.status}): ${String(res.data.error ?? "sem resposta do servidor")}`,
+    );
+  }
   const run = res.ok ? (res.data.run as { v?: string; at?: number; state?: SavedTournamentState } | null) : null;
   if (run && run.state && run.v && run.v !== APP_VERSION) {
     console.warn(`[torneio] save da versão ${run.v} será migrado para ${APP_VERSION}`);
@@ -744,9 +755,9 @@ function continueTournament(): void {
   const run = savedRun && savedRun.state ? savedRun : null;
   const t = run ? restoreTournamentState(run.state) : null;
   if (!t || t.finished) {
+    // Não apaga o save: o jogador pode tentar de novo ou pedir ajuda com o log.
     console.error("[torneio] não foi possível continuar o save; motivo acima", run?.v ?? "sem save");
-    homeMsg = "err:O torneio salvo não pôde ser continuado. Comece um novo.";
-    clearSavedRun();
+    homeMsg = "err:O torneio salvo não pôde ser continuado. O save foi mantido.";
     render();
     return;
   }
@@ -775,6 +786,8 @@ function continueTournament(): void {
   view = t.resolved ? "result" : "recruit";
   screen = "game";
   render();
+  // Regrava o estado limpo (save inválido é migrado e corrigido no servidor).
+  void persistRun();
   if (!t.resolved) void loadGhost();
 }
 

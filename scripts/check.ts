@@ -980,7 +980,11 @@ console.log("v1.3.2 ok: mascara no draft, forja, assassino e feiticeira");
   delete st2.match.deck;
   assert(!!restoreTournamentState(st2), "save antigo minimo restaura");
   const bad = { ...st1, resolved: { round: 99, phase: "x", winner: "z" } };
-  assert(restoreTournamentState(bad) === null, "resolved invalido descarta o save com seguranca");
+  const trBad = restoreTournamentState(bad);
+  assert(
+    !!trBad && trBad.resolved === null && trBad.match.round === st1.match.round && trBad.match.gold === st1.match.gold,
+    "resolved invalido nao apaga o save (salva o resto)",
+  );
 }
 console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");
 
@@ -2373,3 +2377,124 @@ console.log("v1.3.11 ok: Portal com opcoes travadas, descarte por 1 de ouro, pen
   );
 }
 console.log("v1.3.12 ok: teto de ghost com Portal (R4/R5), ghost persistido no save, retry idempotente e Portal com 3 opcoes");
+
+// 20) v1.3.13: reload no meio da preparação com ghost mantém o torneio, save
+// antigo (v1.3.11) restaura e save danificado é restaurado o máximo possível
+{
+  const quiet = <T>(fn: () => T): T => {
+    const oe = console.error;
+    const ow = console.warn;
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      return fn();
+    } finally {
+      console.error = oe;
+      console.warn = ow;
+    }
+  };
+  const unitKey = (u: UnitInst): string => `${u.uid}:${u.unitId}:${u.stars}:${(u.items ?? []).join("+")}`;
+  const t = new Tournament(3301, { nickname: "Reload", avatar: "🦊", level: 2 }, starterDeck());
+  t.startNextRound();
+  const pool = t.match.shopPool();
+  const allowedId = pool.find((u) => u.cost === 1)?.id ?? pool[0].id;
+  const ghostTeam = sanitizeTeam([{ unitId: allowedId, stars: 1 }]);
+  assert(
+    t.applyGhost({ owner: "jogadora", nickname: "Jogadora", avatar: "🐺", level: 3, round: 1, rulesVersion: RULES_VERSION, mmr: 1020, team: ghostTeam }),
+    "ghost entra na preparacao R1",
+  );
+  const buyIdx = t.match.shop.findIndex((id, i) => !!id && t.match.canBuy(i));
+  assert(buyIdx >= 0 && t.match.buy(buyIdx), "compra carta no meio da preparacao");
+  const hi = t.match.hand.findIndex((u) => u.unitId !== PORTAL_ID);
+  assert(hi >= 0 && t.match.moveHandToField(hi, 0), "coloca carta no campo");
+  const st: any = JSON.parse(JSON.stringify(saveTournamentState(t)));
+  const tr = restoreTournamentState(st)!;
+  assert(!!tr, "save no meio da preparacao com ghost restaura");
+  const opp = t.humanOpponent();
+  const oppR = tr.humanOpponent();
+  assert(tr.seed === t.seed && tr.match.round === t.match.round && tr.phase === t.phase, "restore mantem torneio, rodada e fase");
+  assert(!!opp && !!oppR && oppR.id === opp.id && oppR.name === opp.name, "restore mantem o mesmo oponente");
+  assert(tr.humanGhost()?.owner === "jogadora" && tr.humanGhost()?.nickname === "Jogadora", "restore mantem o ghost da rodada");
+  assert(
+    (tr.humanGhost()?.team ?? []).map((u) => `${u.unitId}:${u.stars}`).join(",") ===
+      (t.humanGhost()?.team ?? []).map((u) => `${u.unitId}:${u.stars}`).join(","),
+    "restore mantem o time do ghost",
+  );
+  assert(tr.match.gold === t.match.gold, "restore mantem o ouro");
+  assert(tr.match.hand.map(unitKey).join(",") === t.match.hand.map(unitKey).join(","), "restore mantem a mao");
+  assert(tr.match.human.field.map(unitKey).join(",") === t.match.human.field.map(unitKey).join(","), "restore mantem o campo");
+  assert(tr.match.shop.join(",") === t.match.shop.join(","), "restore mantem a loja");
+  assert(tr.lastOpponentId === t.lastOpponentId, "restore mantem o ultimo oponente");
+
+  // Reload simulado duas vezes seguidas: salvar de novo e restaurar de novo.
+  const st2: any = JSON.parse(JSON.stringify(saveTournamentState(tr)));
+  const tr2 = restoreTournamentState(st2)!;
+  assert(!!tr2, "segundo reload mantem o torneio");
+  assert(
+    tr2.seed === t.seed &&
+      tr2.match.round === t.match.round &&
+      tr2.match.gold === t.match.gold &&
+      tr2.match.shop.join(",") === t.match.shop.join(",") &&
+      tr2.match.hand.map(unitKey).join(",") === t.match.hand.map(unitKey).join(",") &&
+      tr2.match.human.field.map(unitKey).join(",") === t.match.human.field.map(unitKey).join(",") &&
+      tr2.humanGhost()?.owner === "jogadora",
+    "reload duas vezes mantem torneio, ghost, ouro, mao, campo e loja",
+  );
+
+  // Save v1.3.11 sem ghost (e sem lastOpponent) restaura.
+  const old: any = JSON.parse(JSON.stringify(st));
+  delete old.ghost;
+  delete old.lastOpponent;
+  const trOld = restoreTournamentState(old);
+  assert(
+    !!trOld &&
+      trOld.seed === t.seed &&
+      trOld.match.round === t.match.round &&
+      trOld.match.gold === t.match.gold &&
+      trOld.match.shop.join(",") === t.match.shop.join(",") &&
+      trOld.match.hand.map(unitKey).join(",") === t.match.hand.map(unitKey).join(",") &&
+      trOld.match.human.field.map(unitKey).join(",") === t.match.human.field.map(unitKey).join(",") &&
+      trOld.humanGhost() === null &&
+      trOld.lastOpponentId === null,
+    "save v1.3.11 sem ghost restaura",
+  );
+
+  // Save danificado não é apagado: registra o motivo e restaura o máximo possível.
+  const badGhost: any = JSON.parse(JSON.stringify(st));
+  badGhost.ghost = { owner: 123, round: 99, team: "lixo" };
+  const trBadGhost = quiet(() => restoreTournamentState(badGhost));
+  assert(
+    !!trBadGhost &&
+      trBadGhost.match.round === t.match.round &&
+      trBadGhost.match.gold === t.match.gold &&
+      trBadGhost.match.shop.join(",") === t.match.shop.join(",") &&
+      trBadGhost.match.human.field.map(unitKey).join(",") === t.match.human.field.map(unitKey).join(","),
+    "ghost invalido nao apaga o save",
+  );
+  const badRes: any = JSON.parse(JSON.stringify(st));
+  badRes.resolved = { round: 99, phase: "x", winner: "z" };
+  const trBadRes = quiet(() => restoreTournamentState(badRes));
+  assert(
+    !!trBadRes &&
+      trBadRes.resolved === null &&
+      trBadRes.match.round === t.match.round &&
+      trBadRes.match.gold === t.match.gold &&
+      trBadRes.match.hand.map(unitKey).join(",") === t.match.hand.map(unitKey).join(",") &&
+      trBadRes.match.human.field.map(unitKey).join(",") === t.match.human.field.map(unitKey).join(",") &&
+      trBadRes.match.shop.join(",") === t.match.shop.join(","),
+    "resultado invalido nao apaga o save",
+  );
+  const badEntrants: any = JSON.parse(JSON.stringify(st));
+  badEntrants.entrants = "lixo";
+  badEntrants.match.hand = "lixo";
+  const trBadEntrants = quiet(() => restoreTournamentState(badEntrants));
+  assert(
+    !!trBadEntrants &&
+      trBadEntrants.match.round === t.match.round &&
+      trBadEntrants.match.gold === t.match.gold &&
+      trBadEntrants.match.shop.join(",") === t.match.shop.join(",") &&
+      trBadEntrants.match.human.field.map(unitKey).join(",") === t.match.human.field.map(unitKey).join(","),
+    "save danificado restaura rodada, ouro, campo e loja",
+  );
+}
+console.log("v1.3.13 ok: reload no meio da preparacao com ghost mantem torneio, save v1.3.11 e save danificado restauram");

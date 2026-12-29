@@ -2550,99 +2550,143 @@ function parseUnits(raw, max, allowPortal = false, label = "unidades") {
   return out;
 }
 function restoreTournamentState(raw) {
-  const fail = (reason) => {
-    console.error(`[torneio] save rejeitado: ${reason}`);
-    return null;
+  const salvageLog = (reason) => {
+    console.error(`[torneio] save com dados inválidos: ${reason}; restaurando o possível`);
   };
-  if (!isObj(raw))
-    return fail("estado não é objeto");
-  const seed = intIn(raw.seed, 0, 4294967295);
-  const phase = raw.phase;
-  if (seed === null)
-    return fail("seed inválido");
-  if (phase !== "grupos" && phase !== "vidas")
-    return fail("fase inválida: " + String(phase));
-  const m = raw.match;
-  if (!isObj(m))
-    return fail("match ausente");
-  const round = intIn(m.round, 1, MAX_LIVES_ROUNDS);
-  const gold = intIn(m.gold, 0, 999);
-  if (round === null)
-    return fail("rodada inválida: " + String(m.round));
-  if (gold === null)
-    return fail("ouro inválido: " + String(m.gold));
+  if (!isObj(raw)) {
+    console.error("[torneio] save rejeitado: estado não é objeto");
+    return null;
+  }
+  const seedRaw = intIn(raw.seed, 0, 4294967295);
+  if (seedRaw === null)
+    salvageLog("seed inválido: " + String(raw.seed));
+  const seed = seedRaw ?? 0;
+  let phase;
+  if (raw.phase === "grupos" || raw.phase === "vidas")
+    phase = raw.phase;
+  else {
+    salvageLog("fase inválida: " + String(raw.phase));
+    phase = raw.phase === "fim" ? "vidas" : "grupos";
+  }
+  const mRaw = raw.match;
+  const m = isObj(mRaw) ? mRaw : {};
+  if (!isObj(mRaw))
+    salvageLog("match ausente");
+  const roundRaw = intIn(m.round, 1, MAX_LIVES_ROUNDS);
+  if (roundRaw === null)
+    salvageLog("rodada inválida: " + String(m.round));
+  const round = roundRaw ?? 1;
+  const goldRaw = intIn(m.gold, 0, 999);
+  if (goldRaw === null)
+    salvageLog("ouro inválido: " + String(m.gold));
+  const gold = goldRaw ?? 0;
   if (!Array.isArray(m.shop))
-    return fail("loja ausente");
+    salvageLog("loja ausente");
   const shop = [];
   for (let i = 0;i < 5; i++) {
-    const id = m.shop[i];
+    const id = Array.isArray(m.shop) ? m.shop[i] : null;
     shop.push(typeof id === "string" && UNIT_BY_ID[id] ? id : null);
   }
-  const hand = parseUnits(m.hand, HAND_SIZE, true, "mão");
-  const field = parseUnits(m.field, 6, false, "campo");
-  if (!hand)
-    return fail("mão inválida");
-  if (!field)
-    return fail("campo inválido");
+  let hand = parseUnits(m.hand, HAND_SIZE, true, "mão");
+  if (!hand) {
+    salvageLog("mão inválida");
+    hand = [];
+  }
+  let field = parseUnits(m.field, 6, false, "campo");
+  if (!field) {
+    salvageLog("campo inválido");
+    field = [];
+  }
   const items = Array.isArray(m.items) ? m.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 20) : [];
   let deck = null;
   if (Array.isArray(m.deck)) {
     deck = m.deck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 10);
   }
   const matchNextUid = intIn(m.nextUid, 1, 1e9) ?? 1;
-  if (!Array.isArray(raw.entrants) || raw.entrants.length !== 16)
-    return fail("participantes inválidos");
+  let entrantsOk = true;
   const entrants = [];
-  for (const e of raw.entrants) {
-    if (!isObj(e))
-      return fail("participante não é objeto");
-    const id = typeof e.id === "string" && e.id ? e.id.slice(0, 16) : null;
-    const team = parseUnits(e.team, 10, false, "time de participante");
-    if (!id)
-      return fail("participante sem id");
-    if (!team)
-      return fail(`time inválido do participante ${id}`);
-    const group = e.group === "B" ? "B" : "A";
-    const entrant = {
-      id,
-      name: typeof e.name === "string" ? e.name.slice(0, 24) : "Jogador",
-      avatar: typeof e.avatar === "string" ? e.avatar.slice(0, 8) : "\uD83E\uDD8A",
-      level: intIn(e.level, 1, 99) ?? 1,
-      human: e.human === true,
-      team,
-      group,
-      points: intIn(e.points, 0, 999) ?? 0,
-      wins: intIn(e.wins, 0, 999) ?? 0,
-      draws: intIn(e.draws, 0, 999) ?? 0,
-      losses: intIn(e.losses, 0, 999) ?? 0,
-      lives: intIn(e.lives, 0, LIVES) ?? 0,
-      alive: e.alive === true,
-      placement: intIn(e.placement, 0, 16) ?? 0
-    };
-    if (typeof e.favClass === "string" && CLASSES.some((c) => c.id === e.favClass))
-      entrant.favClass = e.favClass;
-    if (Array.isArray(e.botDeck)) {
-      entrant.botDeck = e.botDeck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
+  if (!Array.isArray(raw.entrants)) {
+    salvageLog("participantes ausentes");
+    entrantsOk = false;
+  } else {
+    if (raw.entrants.length !== 16) {
+      salvageLog(`participantes inválidos: ${raw.entrants.length} em vez de 16`);
+      entrantsOk = false;
     }
-    entrant.botLevel = intIn(e.botLevel, 1, 5) ?? legacyShopLevel(round);
-    entrant.botDiscount = intIn(e.botDiscount, 0, 99) ?? 0;
-    entrants.push(entrant);
+    for (const e of raw.entrants) {
+      if (!isObj(e)) {
+        salvageLog("participante não é objeto");
+        entrantsOk = false;
+        continue;
+      }
+      const id = typeof e.id === "string" && e.id ? e.id.slice(0, 16) : null;
+      const team = parseUnits(e.team, 10, false, "time de participante");
+      if (!id) {
+        salvageLog("participante sem id");
+        entrantsOk = false;
+        continue;
+      }
+      if (!team) {
+        salvageLog(`time inválido do participante ${id}`);
+        entrantsOk = false;
+        continue;
+      }
+      const group = e.group === "B" ? "B" : "A";
+      const entrant = {
+        id,
+        name: typeof e.name === "string" ? e.name.slice(0, 24) : "Jogador",
+        avatar: typeof e.avatar === "string" ? e.avatar.slice(0, 8) : "\uD83E\uDD8A",
+        level: intIn(e.level, 1, 99) ?? 1,
+        human: e.human === true,
+        team,
+        group,
+        points: intIn(e.points, 0, 999) ?? 0,
+        wins: intIn(e.wins, 0, 999) ?? 0,
+        draws: intIn(e.draws, 0, 999) ?? 0,
+        losses: intIn(e.losses, 0, 999) ?? 0,
+        lives: intIn(e.lives, 0, LIVES) ?? 0,
+        alive: e.alive === true,
+        placement: intIn(e.placement, 0, 16) ?? 0
+      };
+      if (typeof e.favClass === "string" && CLASSES.some((c) => c.id === e.favClass))
+        entrant.favClass = e.favClass;
+      if (Array.isArray(e.botDeck)) {
+        entrant.botDeck = e.botDeck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
+      }
+      entrant.botLevel = intIn(e.botLevel, 1, 5) ?? legacyShopLevel(round);
+      entrant.botDiscount = intIn(e.botDiscount, 0, 99) ?? 0;
+      entrants.push(entrant);
+    }
   }
-  const human = entrants.find((e) => e.human);
-  if (!human || entrants.filter((e) => e.human).length !== 1)
-    return fail("jogador humano ausente ou duplicado");
-  const t = new Tournament(seed, { nickname: human.name, avatar: human.avatar, level: human.level }, deck);
-  t.entrants = entrants;
-  t.human = human;
-  t.groups = {
-    A: entrants.filter((e) => e.group === "A"),
-    B: entrants.filter((e) => e.group === "B")
-  };
-  if (t.groups.A.length !== GROUP_SIZE || t.groups.B.length !== GROUP_SIZE)
-    return fail("grupos com tamanho inválido");
-  const byId = new Map(entrants.map((e) => [e.id, e]));
+  const humans = entrants.filter((e) => e.human);
+  const human = humans.length > 0 ? humans[0] : null;
+  if (!human || humans.length !== 1 || entrants.length !== 16) {
+    salvageLog("jogador humano ausente ou duplicado");
+    entrantsOk = false;
+  }
+  const t = new Tournament(seed, human ? { nickname: human.name, avatar: human.avatar, level: human.level } : { nickname: "Você", avatar: "\uD83E\uDD8A", level: 1 }, deck);
+  let keepEntrants = entrantsOk && !!human;
+  if (keepEntrants) {
+    const ga = entrants.filter((e) => e.group === "A");
+    const gb = entrants.filter((e) => e.group === "B");
+    if (ga.length !== GROUP_SIZE || gb.length !== GROUP_SIZE) {
+      salvageLog("grupos com tamanho inválido");
+      keepEntrants = false;
+    }
+  }
+  if (keepEntrants && human) {
+    t.entrants = entrants;
+    t.human = human;
+    t.groups = {
+      A: entrants.filter((e) => e.group === "A"),
+      B: entrants.filter((e) => e.group === "B")
+    };
+  } else {
+    t.startNextRound();
+  }
+  const byId = new Map(t.entrants.map((e) => [e.id, e]));
   const pairings = [];
-  if (Array.isArray(raw.pairings)) {
+  if (keepEntrants && Array.isArray(raw.pairings)) {
     for (const p of raw.pairings.slice(0, 8)) {
       if (!Array.isArray(p) || p.length < 2)
         continue;
@@ -2652,7 +2696,16 @@ function restoreTournamentState(raw) {
         pairings.push([a, b]);
     }
   }
-  t.pairings = pairings.map(([a, b]) => b.human ? [b, a] : [a, b]);
+  const parsedPairings = pairings.map(([a, b]) => b.human ? [b, a] : [a, b]);
+  if (keepEntrants) {
+    if (parsedPairings.length > 0)
+      t.pairings = parsedPairings;
+    else {
+      salvageLog("confrontos da rodada ausentes");
+      const foe = t.entrants.find((e) => !e.human) ?? null;
+      t.pairings = foe ? [[t.human, foe]] : [];
+    }
+  }
   t.phase = phase;
   t.groupRound = intIn(raw.groupRound, 0, GROUP_ROUNDS) ?? 0;
   t.livesRound = intIn(raw.livesRound, 0, MAX_LIVES_ROUNDS) ?? 0;
@@ -2669,32 +2722,39 @@ function restoreTournamentState(raw) {
   t.lastOpponentId = typeof raw.lastOpponent === "string" && raw.lastOpponent ? raw.lastOpponent.slice(0, 64) : null;
   if (raw.resolved !== undefined && raw.resolved !== null) {
     const rv = raw.resolved;
-    if (!isObj(rv))
-      return fail("resultado gravado inválido");
-    const rRound = intIn(rv.round, 1, MAX_LIVES_ROUNDS);
-    const rPhase = rv.phase === "grupos" || rv.phase === "vidas" ? rv.phase : null;
-    const rWinner = rv.winner === "a" || rv.winner === "b" || rv.winner === "draw" ? rv.winner : null;
-    if (rRound === null || rPhase === null || rWinner === null || rRound !== round || rPhase !== phase) {
-      return fail("resultado gravado não bate com a rodada/fase");
+    if (!isObj(rv)) {
+      salvageLog("resultado gravado inválido");
+    } else {
+      const rRound = intIn(rv.round, 1, MAX_LIVES_ROUNDS);
+      const rPhase = rv.phase === "grupos" || rv.phase === "vidas" ? rv.phase : null;
+      const rWinner = rv.winner === "a" || rv.winner === "b" || rv.winner === "draw" ? rv.winner : null;
+      if (rRound === null || rPhase === null || rWinner === null) {
+        salvageLog("resultado gravado inválido");
+      } else if (rRound !== round) {
+        salvageLog(`resultado gravado não bate com a rodada (save ${rRound}, rodada ${round})`);
+      } else {
+        if (rPhase !== phase)
+          console.warn(`[torneio] save migrado: resultado da fase ${rPhase} com fase atual ${phase}`);
+        t.resolved = {
+          round: rRound,
+          phase: rPhase,
+          opponentId: typeof rv.opponentId === "string" ? rv.opponentId : null,
+          opponentName: typeof rv.opponentName === "string" ? rv.opponentName.slice(0, 32) : "Adversário",
+          opponentAvatar: typeof rv.opponentAvatar === "string" ? rv.opponentAvatar.slice(0, 8) : "\uD83E\uDD8A",
+          winner: rWinner,
+          pointsGained: intIn(rv.pointsGained, 0, 3) ?? 0,
+          lifeLost: rv.lifeLost === true,
+          finished: rv.finished === true,
+          placement: intIn(rv.placement, 0, 16) ?? 0,
+          humanPoints: intIn(rv.humanPoints, 0, 999) ?? 0,
+          humanLives: intIn(rv.humanLives, 0, LIVES) ?? 0,
+          qualified: rv.qualified === true,
+          groupPosition: intIn(rv.groupPosition, 0, GROUP_SIZE) ?? 0,
+          notes: Array.isArray(rv.notes) ? rv.notes.filter((x) => typeof x === "string").slice(0, 40) : []
+        };
+        t.lastResult = null;
+      }
     }
-    t.resolved = {
-      round: rRound,
-      phase: rPhase,
-      opponentId: typeof rv.opponentId === "string" ? rv.opponentId : null,
-      opponentName: typeof rv.opponentName === "string" ? rv.opponentName.slice(0, 32) : "Adversário",
-      opponentAvatar: typeof rv.opponentAvatar === "string" ? rv.opponentAvatar.slice(0, 8) : "\uD83E\uDD8A",
-      winner: rWinner,
-      pointsGained: intIn(rv.pointsGained, 0, 3) ?? 0,
-      lifeLost: rv.lifeLost === true,
-      finished: rv.finished === true,
-      placement: intIn(rv.placement, 0, 16) ?? 0,
-      humanPoints: intIn(rv.humanPoints, 0, 999) ?? 0,
-      humanLives: intIn(rv.humanLives, 0, LIVES) ?? 0,
-      qualified: rv.qualified === true,
-      groupPosition: intIn(rv.groupPosition, 0, GROUP_SIZE) ?? 0,
-      notes: Array.isArray(rv.notes) ? rv.notes.filter((x) => typeof x === "string").slice(0, 40) : []
-    };
-    t.lastResult = null;
   }
   t.match.round = round;
   t.match.gold = gold;
@@ -2792,25 +2852,29 @@ function restoreTournamentState(raw) {
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
   if (raw.ghost !== undefined && raw.ghost !== null) {
-    if (!isObj(raw.ghost))
-      return fail("ghost da rodada inválido");
-    const gv = raw.ghost;
-    const gTeam = parseUnits(gv.team, 6, false, "time do ghost da rodada");
-    const gRound = intIn(gv.round, 1, MAX_LIVES_ROUNDS) ?? round;
-    if (gTeam && gTeam.length > 0 && gRound === round) {
-      const savedGhost = {
-        owner: typeof gv.owner === "string" && gv.owner ? gv.owner.slice(0, 64) : undefined,
-        nickname: typeof gv.nickname === "string" ? gv.nickname.slice(0, 16) : "Jogador",
-        avatar: typeof gv.avatar === "string" ? gv.avatar.slice(0, 8) : "\uD83E\uDD8A",
-        level: intIn(gv.level, 1, 99) ?? 1,
-        round: gRound,
-        rulesVersion: typeof gv.rulesVersion === "string" ? gv.rulesVersion : undefined,
-        mmr: typeof gv.mmr === "number" ? gv.mmr : undefined,
-        team: gTeam
-      };
-      const prevLastOpponent = t.lastOpponentId;
-      t.applyGhost(savedGhost);
-      t.lastOpponentId = prevLastOpponent;
+    if (!isObj(raw.ghost)) {
+      salvageLog("ghost da rodada inválido");
+    } else {
+      const gv = raw.ghost;
+      const gTeam = parseUnits(gv.team, 6, false, "time do ghost da rodada");
+      const gRound = intIn(gv.round, 1, MAX_LIVES_ROUNDS) ?? round;
+      if (!gTeam)
+        salvageLog("time do ghost da rodada inválido");
+      else if (gTeam.length > 0 && gRound === round) {
+        const savedGhost = {
+          owner: typeof gv.owner === "string" && gv.owner ? gv.owner.slice(0, 64) : undefined,
+          nickname: typeof gv.nickname === "string" ? gv.nickname.slice(0, 16) : "Jogador",
+          avatar: typeof gv.avatar === "string" ? gv.avatar.slice(0, 8) : "\uD83E\uDD8A",
+          level: intIn(gv.level, 1, 99) ?? 1,
+          round: gRound,
+          rulesVersion: typeof gv.rulesVersion === "string" ? gv.rulesVersion : undefined,
+          mmr: typeof gv.mmr === "number" ? gv.mmr : undefined,
+          team: gTeam
+        };
+        const prevLastOpponent = t.lastOpponentId;
+        t.applyGhost(savedGhost);
+        t.lastOpponentId = prevLastOpponent;
+      }
     }
   }
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
@@ -2819,7 +2883,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.12";
+var APP_VERSION = "1.3.13";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3247,7 +3311,13 @@ function play() {
   runToken++;
   savePending = false;
   savedRun = null;
-  api("/api/tournament/save", { username: account.username, pin: sessionPin, state: null });
+  const clearUser = account.username;
+  const clearPin = sessionPin;
+  saveChain = saveChain.then(() => api("/api/tournament/save", { username: clearUser, pin: clearPin, state: null })).then(() => {
+    return;
+  }).catch(() => {
+    return;
+  });
   homeMsg = "";
   tour = new Tournament((Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, {
     nickname: account.nickname,
@@ -3299,6 +3369,9 @@ async function loadSavedRun() {
   const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
   if (account !== acc)
     return;
+  if (!res.ok) {
+    console.error(`[torneio] não foi possível carregar o save (status ${res.status}): ${String(res.data.error ?? "sem resposta do servidor")}`);
+  }
   const run = res.ok ? res.data.run : null;
   if (run && run.state && run.v && run.v !== APP_VERSION) {
     console.warn(`[torneio] save da versão ${run.v} será migrado para ${APP_VERSION}`);
@@ -3433,8 +3506,7 @@ function continueTournament() {
   const t = run ? restoreTournamentState(run.state) : null;
   if (!t || t.finished) {
     console.error("[torneio] não foi possível continuar o save; motivo acima", run?.v ?? "sem save");
-    homeMsg = "err:O torneio salvo não pôde ser continuado. Comece um novo.";
-    clearSavedRun();
+    homeMsg = "err:O torneio salvo não pôde ser continuado. O save foi mantido.";
     render();
     return;
   }
@@ -3462,6 +3534,7 @@ function continueTournament() {
   view = t.resolved ? "result" : "recruit";
   screen = "game";
   render();
+  persistRun();
   if (!t.resolved)
     loadGhost();
 }

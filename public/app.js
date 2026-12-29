@@ -479,7 +479,7 @@ var CLASSES = [
     name: "Guarda",
     icon: "\uD83D\uDEE1️",
     tiers: [
-      { need: 2, text: "Guardas ganham +4❤", hp: 4 },
+      { need: 2, text: "Guardas ganham +4❤; o aliado de menor vida ganha Escudo no início do combate", hp: 4, shieldLowest: true },
       { need: 4, text: "Guardas ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] }
     ]
   },
@@ -509,7 +509,7 @@ var RACES = [
     icon: "\uD83E\uDDDD",
     tiers: [
       { need: 2, text: "Elfos ganham +1⚔ e +2❤", atk: 1, hp: 2 },
-      { need: 4, text: "Elfos ganham +3⚔ e +4❤", atk: 3, hp: 4 }
+      { need: 4, text: "Elfos ganham +2⚔ e +4❤", atk: 2, hp: 4 }
     ]
   },
   {
@@ -518,7 +518,7 @@ var RACES = [
     icon: "\uD83E\uDDD1",
     tiers: [
       { need: 2, text: "Humanos ganham +2⚔", atk: 2 },
-      { need: 4, text: "Humanos ganham +4⚔ e +2❤", atk: 4, hp: 2 }
+      { need: 4, text: "Humanos ganham +2⚔ e +2❤", atk: 2, hp: 2 }
     ]
   },
   {
@@ -526,7 +526,7 @@ var RACES = [
     name: "Anão",
     icon: "\uD83E\uDDD4",
     tiers: [
-      { need: 2, text: "Anões ganham +3❤", hp: 3 },
+      { need: 2, text: "Anões ganham +2❤ e Escudo", hp: 2, grant: ["escudo"] },
       { need: 4, text: "Anões ganham +6❤ e Escudo", hp: 6, grant: ["escudo"] }
     ]
   },
@@ -535,7 +535,7 @@ var RACES = [
     name: "Besta",
     icon: "\uD83D\uDC3E",
     tiers: [
-      { need: 2, text: "Bestas ganham +2❤", hp: 2 },
+      { need: 2, text: "Bestas ganham +1⚔ e +2❤", atk: 1, hp: 2 },
       { need: 4, text: "Bestas ganham +2⚔ e +4❤", atk: 2, hp: 4 }
     ]
   }
@@ -545,6 +545,7 @@ var RACE_BY_ID = Object.fromEntries(RACES.map((r) => [r.id, r]));
 function tierOf(count, def) {
   return count >= def.tiers[1].need ? 1 : count >= def.tiers[0].need ? 0 : -1;
 }
+var SYNERGY_MAX_COUNT = 4;
 function synergiesFor(team) {
   const classCounts = { ladina: 0, guardiao: 0, feiticeira: 0, fera: 0 };
   const raceCounts = { elfo: 0, humano: 0, anao: 0, besta: 0 };
@@ -566,6 +567,9 @@ function synergiesFor(team) {
     return { kind: "raca", id: r.id, name: r.name, icon: r.icon, tiers: r.tiers, count, tier: tierOf(count, r) };
   });
   return [...classInfo, ...raceInfo];
+}
+function synergyPanelFor(team, rules) {
+  return synergiesFor(team).filter((s) => s.kind === "classe" ? rules.classes.includes(s.id) : rules.races.includes(s.id)).map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
 }
 function makeRules(seed) {
   const rand = rng((seed ^ 2654435769) >>> 0);
@@ -668,14 +672,49 @@ function makeFighter(inst) {
     items
   };
 }
+function synergyBonusFor(team, inst) {
+  const def = UNIT_BY_ID[inst.unitId];
+  const out = { atk: 0, hp: 0, keywords: [] };
+  if (!def)
+    return out;
+  for (const s of synergiesFor(team)) {
+    if (s.tier < 0)
+      continue;
+    const match = s.kind === "classe" && def.cls === s.id || s.kind === "raca" && def.race === s.id;
+    if (!match)
+      continue;
+    const t = s.tiers[s.tier];
+    out.atk += t.atk ?? 0;
+    out.hp += t.hp ?? 0;
+    for (const k of t.grant ?? [])
+      if (!out.keywords.includes(k))
+        out.keywords.push(k);
+  }
+  return out;
+}
+function synergyBonusText(t) {
+  const parts = [];
+  if (t.atk)
+    parts.push(`+${t.atk}⚔`);
+  if (t.hp)
+    parts.push(`+${t.hp}❤`);
+  for (const k of t.grant ?? [])
+    parts.push(KEYWORD_NAME[k]);
+  if (t.shieldLowest)
+    parts.push("Escudo na unidade de menor vida");
+  return parts.join(" e ");
+}
 function applySynergies(fighters, team) {
   const syn = synergiesFor(team);
   const classActive = new Map;
   const raceActive = new Map;
+  let hasShieldLowest = false;
   for (const s of syn) {
     if (s.tier < 0)
       continue;
     (s.kind === "classe" ? classActive : raceActive).set(s.id, s.tiers[s.tier]);
+    if (s.tiers[s.tier].shieldLowest)
+      hasShieldLowest = true;
   }
   for (const f of fighters) {
     const tiers = [
@@ -702,6 +741,20 @@ function applySynergies(fighters, team) {
         f.keywords.splice(fi, 1);
     }
     f.escudo = f.keywords.includes("escudo");
+  }
+  if (hasShieldLowest) {
+    let target = null;
+    for (const f of fighters) {
+      if (f.hp <= 0)
+        continue;
+      if (!target || f.hp < target.hp)
+        target = f;
+    }
+    if (target) {
+      if (!target.keywords.includes("escudo"))
+        target.keywords.push("escudo");
+      target.escudo = true;
+    }
   }
 }
 function cloneAll(list) {
@@ -735,6 +788,28 @@ function simulate(teamA, teamB, seed, round) {
   applySynergies(A, teamA);
   applySynergies(B, teamB);
   const steps = [];
+  const synergySteps = (side, team) => {
+    const own = side === "a" ? A : B;
+    for (const s of synergiesFor(team)) {
+      if (s.tier < 0)
+        continue;
+      const t = s.tiers[s.tier];
+      const bonus = synergyBonusText(t);
+      if (!bonus)
+        continue;
+      const unit = own.find((f) => s.kind === "classe" ? f.cls === s.id : f.race === s.id);
+      if (!unit)
+        continue;
+      steps.push({
+        text: `Sinergia ${s.name} ${t.need} ativa: ${bonus}`,
+        a: cloneAll(A),
+        b: cloneAll(B),
+        hit: { side, attacker: 0, target: 0, damage: 0, healed: 0, blocked: false, killed: false }
+      });
+    }
+  };
+  synergySteps("a", teamA);
+  synergySteps("b", teamB);
   const alive = (arr) => arr.filter((f) => f.hp > 0);
   let turn;
   if (alive(A).length > alive(B).length)
@@ -2883,7 +2958,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.13";
+var APP_VERSION = "1.3.14";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3733,12 +3808,13 @@ function fieldHtml() {
     }
     const def = UNIT_BY_ID[inst.unitId];
     const f = makeFighter(inst);
+    const sb = synergyBonusFor(field, inst);
     cards.push(`<div class="card onfield draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="field" data-drop="field" data-i="${i}" data-act="pick-field">
       <span class="pos">${i + 1}</span>
       ${artHtml(inst.unitId, def.icon, def.art)}
       <div class="cname">${def.name}${inst.stars > 1 ? ` <span class="stars">${"★".repeat(inst.stars)}</span>` : ""}</div>
       <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
-      <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+      <div class="cstats"><span class="atk">⚔ ${f.atk + sb.atk}${sb.atk ? `<span class="delta"> (+${sb.atk})</span>` : ""}</span><span class="hp">❤ ${f.hp + sb.hp}${sb.hp ? `<span class="delta"> (+${sb.hp})</span>` : ""}</span></div>
       ${keywordsHtml(f.keywords)}
       ${abilityHtml(def)}
       ${abilityDescHtml(def)}
@@ -3766,11 +3842,12 @@ function handCardHtml(inst, i) {
   const def = UNIT_BY_ID[inst.unitId];
   const f = makeFighter(inst);
   const selCls = sel?.kind === "hand" && sel.index === i ? " selected" : "";
+  const handSyn = synergyBonusFor([...match.human.field, inst], inst);
   return `<div class="card onhand draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="hand" data-i="${i}" data-act="pick-hand">
     ${artHtml(inst.unitId, def.icon, def.art)}
     <div class="cname">${def.name}${inst.stars > 1 ? ` <span class="stars">${"★".repeat(inst.stars)}</span>` : ""}</div>
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
-    <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+    <div class="cstats"><span class="atk">⚔ ${f.atk}${handSyn.atk ? `<span class="delta"> (+${handSyn.atk})</span>` : ""}</span><span class="hp">❤ ${f.hp}${handSyn.hp ? `<span class="delta"> (+${handSyn.hp})</span>` : ""}</span></div>
     ${keywordsHtml(f.keywords)}
     ${abilityHtml(def)}
     ${abilityDescHtml(def)}
@@ -3803,7 +3880,7 @@ function itemsHtml() {
   }).join("");
 }
 function synergyHtml() {
-  const syn = synergiesFor(match.human.field);
+  const syn = synergyPanelFor(match.human.field, match.rules);
   const row = (s) => {
     const tiers = s.tiers.map((t, k) => `<div class="syn-tier ${s.tier >= k ? "on" : ""}"><b>${t.need}</b> — ${t.text}</div>`).join("");
     const goal = s.tier >= 0 ? s.tiers[1].need : s.tiers[0].need;
@@ -3863,7 +3940,7 @@ function helperHtml() {
         <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal. As 3 opções ficam travadas ao gerar o Portal: fechar, reabrir ou recarregar a página mostra as mesmas opções. Dá para descartar o Portal por \uD83E\uDE991 de ouro, menos durante o combate. Sem espaço na mão, o Portal fica pendente e entra sozinho quando abrir espaço.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda cartas por \uD83E\uDE99${sellGoldFor(1)} (★), \uD83E\uDE99${sellGoldFor(2)} (★★) ou \uD83E\uDE99${sellGoldFor(3)} (★★★).</li>
-        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
+        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O painel mostra só as classes e raças das regras da partida. As cartas no campo mostram o valor final com sinergia e o bônus em verde, ex.: ⚔ 9 (+4); o log de combate registra cada sinergia ativada dos dois lados. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
         <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
         <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “\uD83C\uDF10 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
       </ol>

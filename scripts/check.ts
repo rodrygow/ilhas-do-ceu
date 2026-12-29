@@ -19,6 +19,8 @@ import {
   simulate,
   statsFor,
   synergiesFor,
+  synergyBonusFor,
+  synergyPanelFor,
   unitsForRules,
   type ClassId,
   type RaceId,
@@ -322,7 +324,7 @@ const rOrder = simulate(
   3,
   1,
 );
-const aAttackers = rOrder.steps.filter((s) => s.hit.side === "a").map((s) => s.hit.attacker);
+const aAttackers = rOrder.steps.filter((s) => s.hit.side === "a" && !s.text.startsWith("Sinergia ")).map((s) => s.hit.attacker);
 assert(aAttackers[0] === 1 && aAttackers[1] === 2 && aAttackers[2] === 3, "ataque da esquerda para a direita");
 
 // time vazio perde
@@ -772,8 +774,15 @@ console.log(
   console.log(`deck/boosters ok: ${UNITS.filter((u) => u.rarity === "comum").length} comuns, ${UNITS.filter((u) => u.rarity === "rara").length} raras, ${UNITS.filter((u) => u.rarity === "epica").length} epicas, ${UNITS.filter((u) => u.rarity === "lendaria").length} lendarias | 20 torneios com deck inicial | ${tDeckChamps} titulos`);
 }
 
-// Jogador simples para o torneio: compra, arruma o campo, equipa itens.
+// Jogador do check: sobe loja, compra, congela cópias para trio, usa Portal,
+// arruma o campo e equipa itens.
 function autoPlay(g: Match): void {
+  // Sobe a loja quando sobra ouro depois de guardar 3 para comprar.
+  for (let n = 0; n < 2 && g.shopLevel() < 5 && g.gold >= g.upgradeCost() + SHOP_CARD_COST; n++) {
+    if (!g.upgradeShop()) break;
+    if (g.levelDraft && g.levelDraft.length > 0) g.chooseLevelItem(g.levelDraft[0]);
+  }
+  if (g.levelDraft && g.levelDraft.length > 0) g.chooseLevelItem(g.levelDraft[0]);
   let bought = true;
   while (bought) {
     bought = false;
@@ -811,6 +820,15 @@ function autoPlay(g: Match): void {
       return (!def.onlyClass || def.onlyClass === c) && !(u.items ?? []).includes(id);
     });
     if (fi >= 0) g.equipItem(k, fi);
+  }
+  // Sem ouro para comprar agora: congela cópia da loja que forma trio (2 iguais no campo/mão).
+  if (g.gold < SHOP_CARD_COST) {
+    for (let i = 0; i < g.shop.length; i++) {
+      const id = g.shop[i];
+      if (!id || g.frozen[i]) continue;
+      const have = [...g.human.field, ...g.hand].filter((u) => u.unitId === id && u.stars === 1).length;
+      if (have === 2) g.toggleFreeze(i);
+    }
   }
 }
 
@@ -2498,3 +2516,142 @@ console.log("v1.3.12 ok: teto de ghost com Portal (R4/R5), ghost persistido no s
   );
 }
 console.log("v1.3.13 ok: reload no meio da preparacao com ghost mantem torneio, save v1.3.11 e save danificado restauram");
+
+// 21) v1.3.14: sinergia visivel e rebalanceada (racas 4, defesa, log, painel, deltas)
+{
+  // Racas 4: ataque cai pela metade; Besta 4 mantem +2/+4; defesa sobe.
+  assert(RACE_BY_ID["humano"].tiers[1].atk === 2 && RACE_BY_ID["humano"].tiers[1].hp === 2, "Humano 4: +2 atk e +2 hp");
+  assert(RACE_BY_ID["elfo"].tiers[1].atk === 2 && RACE_BY_ID["elfo"].tiers[1].hp === 4, "Elfo 4: +2 atk e +4 hp");
+  assert(RACE_BY_ID["besta"].tiers[1].atk === 2 && RACE_BY_ID["besta"].tiers[1].hp === 4, "Besta 4: +2 atk e +4 hp");
+  assert(RACE_BY_ID["anao"].tiers[1].hp === 6 && (RACE_BY_ID["anao"].tiers[1].grant ?? []).includes("escudo"), "Anao 4: +6 hp e Escudo");
+  assert(RACE_BY_ID["anao"].tiers[0].hp === 2 && (RACE_BY_ID["anao"].tiers[0].grant ?? []).includes("escudo"), "Anao 2: +2 hp e Escudo proprio");
+  assert(RACE_BY_ID["besta"].tiers[0].atk === 1 && RACE_BY_ID["besta"].tiers[0].hp === 2, "Besta 2: +1 atk e +2 hp");
+  assert(CLASS_BY_ID["ladina"].tiers[1].atk === 4, "Sombra 4 mantem +4 atk");
+  assert(CLASS_BY_ID["feiticeira"].tiers[1].atk === 4 && CLASS_BY_ID["feiticeira"].tiers[1].hp === 2, "Magia 4 mantem +4 atk e +2 hp");
+  assert(CLASS_BY_ID["fera"].tiers[0].atk === 1 && CLASS_BY_ID["fera"].tiers[0].hp === 1 && CLASS_BY_ID["fera"].tiers[1].atk === 3 && CLASS_BY_ID["fera"].tiers[1].hp === 3, "Fera mantem +1/+1 e +3/+3");
+  assert(CLASS_BY_ID["guardiao"].tiers[1].hp === 8 && (CLASS_BY_ID["guardiao"].tiers[1].grant ?? []).includes("provocar"), "Guarda 4 mantem +8 hp e Provocar");
+  assert(!!CLASS_BY_ID["guardiao"].tiers[0].shieldLowest && CLASS_BY_ID["guardiao"].tiers[0].hp === 4, "Guarda 2: +4 hp e Escudo no menor HP");
+
+  const dummy: UnitInst[] = [{ uid: 99, unitId: "tartaruga", stars: 1 }];
+
+  // Humano 4 (classes variadas, sem sinergia de classe): +2 atk e +2 hp.
+  const humans: UnitInst[] = [
+    { uid: 1, unitId: "gatuno", stars: 1 },
+    { uid: 2, unitId: "curandeira", stars: 1 },
+    { uid: 3, unitId: "cacador", stars: 1 },
+    { uid: 4, unitId: "paladino", stars: 1 },
+  ];
+  const rHum = simulate(humans, dummy, 3, 4);
+  assert(
+    rHum.startA[0].atk === UNIT_BY_ID["gatuno"].atk + 2 && rHum.startA[0].hp === UNIT_BY_ID["gatuno"].hp + 2,
+    "Humano 4 soma +2 atk e +2 hp",
+  );
+
+  // Elfo 4: faisca (Sombra sozinha) ganha +2 atk e +4 hp da raca.
+  const elfos: UnitInst[] = [
+    { uid: 1, unitId: "faisca", stars: 1 },
+    { uid: 2, unitId: "broto", stars: 1 },
+    { uid: 3, unitId: "garca", stars: 1 },
+    { uid: 4, unitId: "raposa_nove", stars: 1 },
+  ];
+  const rElf4 = simulate(elfos, dummy, 3, 4);
+  assert(
+    rElf4.startA[0].atk === UNIT_BY_ID["faisca"].atk + 2 && rElf4.startA[0].hp === UNIT_BY_ID["faisca"].hp + 4,
+    "Elfo 4 soma +2 atk e +4 hp",
+  );
+
+  // Besta 2: tartaruga (Guarda/Besta) ganha +1 atk e +2 hp.
+  const rBesta2 = simulate(
+    [
+      { uid: 1, unitId: "tartaruga", stars: 1 },
+      { uid: 2, unitId: "asa", stars: 1 },
+    ],
+    dummy,
+    3,
+    2,
+  );
+  assert(
+    rBesta2.startA[0].atk === UNIT_BY_ID["tartaruga"].atk + 1 && rBesta2.startA[0].hp === UNIT_BY_ID["tartaruga"].hp + 2,
+    "Besta 2 soma +1 atk e +2 hp",
+  );
+
+  // Guarda 2: +4 hp nos Guardas e Escudo no aliado de menor vida (faisca, hp 1).
+  const rGuarda2 = simulate(
+    [
+      { uid: 1, unitId: "escudeiro", stars: 1 },
+      { uid: 2, unitId: "tartaruga", stars: 1 },
+      { uid: 3, unitId: "faisca", stars: 1 },
+    ],
+    dummy,
+    3,
+    2,
+  );
+  assert(rGuarda2.startA[0].hp === UNIT_BY_ID["escudeiro"].hp + 4, "Guarda 2 soma +4 hp");
+  assert(rGuarda2.startA[2].escudo && !rGuarda2.startA[1].escudo, "Guarda 2 da Escudo so ao aliado de menor vida");
+
+  // Anao 2: +2 hp e Escudo proprio (pedrinha + escaravelho = tambem Guarda 2).
+  const rAnao2 = simulate(
+    [
+      { uid: 1, unitId: "pedrinha", stars: 1 },
+      { uid: 2, unitId: "escaravelho", stars: 1 },
+    ],
+    dummy,
+    3,
+    2,
+  );
+  assert(
+    rAnao2.startA[0].hp === UNIT_BY_ID["pedrinha"].hp + 2 + 4 && rAnao2.startA[0].escudo,
+    "Anao 2 soma +2 hp e da Escudo proprio",
+  );
+
+  // Guarda 4: +8 hp e Provocar (ursozinho ganha Provocar).
+  const rGuarda4 = simulate(
+    [
+      { uid: 1, unitId: "escudeiro", stars: 1 },
+      { uid: 2, unitId: "tartaruga", stars: 1 },
+      { uid: 3, unitId: "pedrinha", stars: 1 },
+      { uid: 4, unitId: "ursozinho", stars: 1 },
+    ],
+    dummy,
+    3,
+    4,
+  );
+  assert(rGuarda4.startA[1].hp === UNIT_BY_ID["tartaruga"].hp + 8 + 2, "Guarda 4 soma +8 hp (e Besta 2 +2 hp)");
+  assert(rGuarda4.startA[3].keywords.includes("provocar"), "Guarda 4 da Provocar");
+
+  // Delta de stats finais: faisca e gatuno com Sombra 2 somam +2 atk e 0 hp.
+  const sbFaisca = synergyBonusFor(twoLadinas, twoLadinas[0]);
+  const sbGatuno = synergyBonusFor(twoLadinas, twoLadinas[1]);
+  assert(sbFaisca.atk === 2 && sbFaisca.hp === 0 && sbGatuno.atk === 2 && sbGatuno.hp === 0, "delta de sinergia por unidade");
+  assert(makeFighter(twoLadinas[0]).atk + sbFaisca.atk === rSyn.startA[0].atk, "stat final = base + delta");
+
+  // Log de ativacao uma vez por sinergia, dos dois lados.
+  const rLog = simulate(twoLadinas, twoLadinas, 9, 1);
+  const logSyn = rLog.steps.filter((s) => s.text.startsWith("Sinergia "));
+  assert(logSyn.filter((s) => s.text === "Sinergia Sombra 2 ativa: +2⚔").length === 2, "log registra Sombra 2 dos dois lados");
+  assert(logSyn.some((s) => s.hit.side === "a") && logSyn.some((s) => s.hit.side === "b"), "log de sinergia tem lado a e lado b");
+  assert(!logSyn.some((s) => s.text.includes("Sinergia Elfo") || s.text.includes("Sinergia Humano")), "sinergia inativa nao aparece no log");
+
+  // Painel: so classes/racas das regras da partida, contagem limitada a 4/4.
+  let seedLR = -1;
+  for (let s = 1; s < 500; s++) {
+    const rr = makeRules(s);
+    if (rr.classes.includes("ladina") && rr.races.includes("elfo")) {
+      seedLR = s;
+      break;
+    }
+  }
+  assert(seedLR > 0, "existe partida com Sombra e Elfo");
+  const rLR = makeRules(seedLR);
+  const sixFaiscas: UnitInst[] = Array.from({ length: 6 }, (_, i) => ({ uid: i + 1, unitId: "faisca", stars: 1 }));
+  const panel = synergyPanelFor(sixFaiscas, rLR);
+  assert(panel.length === rLR.classes.length + rLR.races.length, "painel mostra so as regras da partida");
+  assert(
+    panel.every((s) => (s.kind === "classe" ? rLR.classes.includes(s.id as ClassId) : rLR.races.includes(s.id as RaceId))),
+    "painel sem classe ou raca fora das regras",
+  );
+  const pSombra = panel.find((s) => s.kind === "classe" && s.id === "ladina")!;
+  const pElfo = panel.find((s) => s.kind === "raca" && s.id === "elfo")!;
+  assert(pSombra.count === 4 && pSombra.tier === 1 && pElfo.count === 4 && pElfo.tier === 1, "painel limita contagem a 4/4 e mantem tier 4");
+}
+console.log("v1.3.14 ok: sinergia visivel e rebalanceada (racas 4, defesa, log dos dois lados, painel 4/4 e deltas)");

@@ -38,17 +38,19 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 | id | nome | ícone | 2 unidades | 4 unidades |
 |---|---|---|---|---|
 | ladina | Sombra | 🗡️ | Sombras ganham +2⚔ | Sombras ganham +4⚔ |
-| guardiao | Guarda | 🛡️ | Guardas ganham +4❤ | Guardas ganham +8❤ e Provocar |
+| guardiao | Guarda | 🛡️ | Guardas ganham +4❤; o aliado de menor vida ganha Escudo no início do combate | Guardas ganham +8❤ e Provocar |
 | feiticeira | Magia | ✨ | Magias ganham +2⚔ | Magias ganham +4⚔ e +2❤ |
 | fera | Fera | 🐾 | Feras ganham +1⚔ e +1❤ | Feras ganham +3⚔ e +3❤ |
 
 ## Raças
 | id | nome | ícone | 2 unidades | 4 unidades |
 |---|---|---|---|---|
-| elfo | Elfo | 🧝 | Elfos ganham +1⚔ e +2❤ | Elfos ganham +3⚔ e +4❤ |
-| humano | Humano | 🧑 | Humanos ganham +2⚔ | Humanos ganham +4⚔ e +2❤ |
-| anao | Anão | 🧔 | Anões ganham +3❤ | Anões ganham +6❤ e Escudo |
-| besta | Besta | 🐾 | Bestas ganham +2❤ | Bestas ganham +2⚔ e +4❤ |
+| elfo | Elfo | 🧝 | Elfos ganham +1⚔ e +2❤ | Elfos ganham +2⚔ e +4❤ |
+| humano | Humano | 🧑 | Humanos ganham +2⚔ | Humanos ganham +2⚔ e +2❤ |
+| anao | Anão | 🧔 | Anões ganham +2❤ e Escudo | Anões ganham +6❤ e Escudo |
+| besta | Besta | 🐾 | Bestas ganham +1⚔ e +2❤ | Bestas ganham +2⚔ e +4❤ |
+
+Sinergias ativas: o painel mostra só as classes e raças das regras da partida, contagem limitada a 4/4. As cartas no campo mostram o valor final com sinergia e o delta em verde (ex.: ⚔ 9 (+4)). O log de combate registra uma linha por sinergia ativada, dos dois lados (ex.: "Sinergia Sombra 4 ativa: +4⚔").
 
 ## Palavras-chave
 - **Provocar** — tem de ser atacado antes dos outros.

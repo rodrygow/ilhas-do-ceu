@@ -199,6 +199,7 @@ export interface SynergyTier {
   atk?: number;
   hp?: number;
   grant?: Keyword[];
+  shieldLowest?: boolean; // Guarda 2: Escudo no aliado de menor vida no início do combate
 }
 
 export interface SynergyDef {
@@ -230,7 +231,7 @@ export const CLASSES: ClassDef[] = [
     name: "Guarda",
     icon: "🛡️",
     tiers: [
-      { need: 2, text: "Guardas ganham +4❤", hp: 4 },
+      { need: 2, text: "Guardas ganham +4❤; o aliado de menor vida ganha Escudo no início do combate", hp: 4, shieldLowest: true },
       { need: 4, text: "Guardas ganham +8❤ e Provocar", hp: 8, grant: ["provocar"] },
     ],
   },
@@ -261,7 +262,7 @@ export const RACES: RaceDef[] = [
     icon: "🧝",
     tiers: [
       { need: 2, text: "Elfos ganham +1⚔ e +2❤", atk: 1, hp: 2 },
-      { need: 4, text: "Elfos ganham +3⚔ e +4❤", atk: 3, hp: 4 },
+      { need: 4, text: "Elfos ganham +2⚔ e +4❤", atk: 2, hp: 4 },
     ],
   },
   {
@@ -270,7 +271,7 @@ export const RACES: RaceDef[] = [
     icon: "🧑",
     tiers: [
       { need: 2, text: "Humanos ganham +2⚔", atk: 2 },
-      { need: 4, text: "Humanos ganham +4⚔ e +2❤", atk: 4, hp: 2 },
+      { need: 4, text: "Humanos ganham +2⚔ e +2❤", atk: 2, hp: 2 },
     ],
   },
   {
@@ -278,7 +279,7 @@ export const RACES: RaceDef[] = [
     name: "Anão",
     icon: "🧔",
     tiers: [
-      { need: 2, text: "Anões ganham +3❤", hp: 3 },
+      { need: 2, text: "Anões ganham +2❤ e Escudo", hp: 2, grant: ["escudo"] },
       { need: 4, text: "Anões ganham +6❤ e Escudo", hp: 6, grant: ["escudo"] },
     ],
   },
@@ -287,7 +288,7 @@ export const RACES: RaceDef[] = [
     name: "Besta",
     icon: "🐾",
     tiers: [
-      { need: 2, text: "Bestas ganham +2❤", hp: 2 },
+      { need: 2, text: "Bestas ganham +1⚔ e +2❤", atk: 1, hp: 2 },
       { need: 4, text: "Bestas ganham +2⚔ e +4❤", atk: 2, hp: 4 },
     ],
   },
@@ -315,6 +316,9 @@ function tierOf(count: number, def: SynergyDef): -1 | 0 | 1 {
   return count >= def.tiers[1].need ? 1 : count >= def.tiers[0].need ? 0 : -1;
 }
 
+// Contagem máxima mostrada no painel de sinergias (4/4).
+export const SYNERGY_MAX_COUNT = 4;
+
 // Conta classes e raças das unidades do campo e diz qual bônus está ativo.
 // A Lâmina de Aluguel é neutra (cls e race nulos) e não conta para nenhuma sinergia.
 export function synergiesFor(team: UnitInst[]): SynergyInfo[] {
@@ -335,6 +339,15 @@ export function synergiesFor(team: UnitInst[]): SynergyInfo[] {
     return { kind: "raca", id: r.id, name: r.name, icon: r.icon, tiers: r.tiers, count, tier: tierOf(count, r) };
   });
   return [...classInfo, ...raceInfo];
+}
+
+// Painel de sinergias: só classes/raças das regras da partida, contagem limitada a 4/4.
+export function synergyPanelFor(team: UnitInst[], rules: MatchRules): SynergyInfo[] {
+  return synergiesFor(team)
+    .filter((s) =>
+      s.kind === "classe" ? rules.classes.includes(s.id as ClassId) : rules.races.includes(s.id as RaceId),
+    )
+    .map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
 }
 
 // ---------- regras da partida: 3 classes, 3 raças e 1 carta neutra ----------
@@ -496,14 +509,50 @@ export function makeFighter(inst: UnitInst): Fighter {
   };
 }
 
+// Bônus de sinergia (classe + raça) que uma unidade recebe com o time de campo atual.
+export interface SynergyBonus {
+  atk: number;
+  hp: number;
+  keywords: Keyword[];
+}
+
+export function synergyBonusFor(team: UnitInst[], inst: UnitInst): SynergyBonus {
+  const def = UNIT_BY_ID[inst.unitId];
+  const out: SynergyBonus = { atk: 0, hp: 0, keywords: [] };
+  if (!def) return out;
+  for (const s of synergiesFor(team)) {
+    if (s.tier < 0) continue;
+    const match =
+      (s.kind === "classe" && def.cls === s.id) || (s.kind === "raca" && def.race === s.id);
+    if (!match) continue;
+    const t = s.tiers[s.tier];
+    out.atk += t.atk ?? 0;
+    out.hp += t.hp ?? 0;
+    for (const k of t.grant ?? []) if (!out.keywords.includes(k)) out.keywords.push(k);
+  }
+  return out;
+}
+
+// Linha curta do bônus de uma sinergia ativa (para o log de combate).
+export function synergyBonusText(t: SynergyTier): string {
+  const parts: string[] = [];
+  if (t.atk) parts.push(`+${t.atk}⚔`);
+  if (t.hp) parts.push(`+${t.hp}❤`);
+  for (const k of t.grant ?? []) parts.push(KEYWORD_NAME[k]);
+  if (t.shieldLowest) parts.push("Escudo na unidade de menor vida");
+  return parts.join(" e ");
+}
+
 // Aplica o bônus das sinergias ativas (classe + raça) a cada lutador.
 function applySynergies(fighters: Fighter[], team: UnitInst[]): void {
   const syn = synergiesFor(team);
   const classActive = new Map<string, SynergyTier>();
   const raceActive = new Map<string, SynergyTier>();
+  let hasShieldLowest = false;
   for (const s of syn) {
     if (s.tier < 0) continue;
     (s.kind === "classe" ? classActive : raceActive).set(s.id, s.tiers[s.tier]);
+    if (s.tiers[s.tier].shieldLowest) hasShieldLowest = true;
   }
   for (const f of fighters) {
     const tiers = [
@@ -526,6 +575,18 @@ function applySynergies(fighters: Fighter[], team: UnitInst[]): void {
       if (fi >= 0) f.keywords.splice(fi, 1);
     }
     f.escudo = f.keywords.includes("escudo");
+  }
+  // Guarda 2: o aliado vivo de menor vida ganha Escudo no início do combate.
+  if (hasShieldLowest) {
+    let target: Fighter | null = null;
+    for (const f of fighters) {
+      if (f.hp <= 0) continue;
+      if (!target || f.hp < target.hp) target = f;
+    }
+    if (target) {
+      if (!target.keywords.includes("escudo")) target.keywords.push("escudo");
+      target.escudo = true;
+    }
   }
 }
 
@@ -595,6 +656,26 @@ export function simulate(
   applySynergies(A, teamA);
   applySynergies(B, teamB);
   const steps: BattleStep[] = [];
+  // Log de ativação: uma linha por sinergia ativa, por lado.
+  const synergySteps = (side: "a" | "b", team: UnitInst[]): void => {
+    const own = side === "a" ? A : B;
+    for (const s of synergiesFor(team)) {
+      if (s.tier < 0) continue;
+      const t = s.tiers[s.tier];
+      const bonus = synergyBonusText(t);
+      if (!bonus) continue;
+      const unit = own.find((f) => (s.kind === "classe" ? f.cls === s.id : f.race === s.id));
+      if (!unit) continue;
+      steps.push({
+        text: `Sinergia ${s.name} ${t.need} ativa: ${bonus}`,
+        a: cloneAll(A),
+        b: cloneAll(B),
+        hit: { side, attacker: 0, target: 0, damage: 0, healed: 0, blocked: false, killed: false },
+      });
+    }
+  };
+  synergySteps("a", teamA);
+  synergySteps("b", teamB);
   const alive = (arr: Fighter[]) => arr.filter((f) => f.hp > 0);
 
   let turn: "a" | "b";

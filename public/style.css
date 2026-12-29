@@ -323,6 +323,13 @@ header {
   color: var(--red);
 }
 
+.cstats .delta {
+  color: #7ee28a;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .kws {
   display: flex;
   flex-wrap: wrap;

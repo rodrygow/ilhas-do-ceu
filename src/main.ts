@@ -15,7 +15,8 @@ import {
   RARITY_ORDER,
   isAvailable,
   makeFighter,
-  synergiesFor,
+  synergyBonusFor,
+  synergyPanelFor,
   type BattleResult,
   type ClassId,
   type Fighter,
@@ -1012,12 +1013,13 @@ function fieldHtml(): string {
     }
     const def = UNIT_BY_ID[inst.unitId];
     const f = makeFighter(inst);
+    const sb = synergyBonusFor(field, inst);
     cards.push(`<div class="card onfield draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="field" data-drop="field" data-i="${i}" data-act="pick-field">
       <span class="pos">${i + 1}</span>
       ${artHtml(inst.unitId, def.icon, def.art)}
       <div class="cname">${def.name}${inst.stars > 1 ? ` <span class="stars">${"★".repeat(inst.stars)}</span>` : ""}</div>
       <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
-      <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+      <div class="cstats"><span class="atk">⚔ ${f.atk + sb.atk}${sb.atk ? `<span class="delta"> (+${sb.atk})</span>` : ""}</span><span class="hp">❤ ${f.hp + sb.hp}${sb.hp ? `<span class="delta"> (+${sb.hp})</span>` : ""}</span></div>
       ${keywordsHtml(f.keywords)}
       ${abilityHtml(def)}
       ${abilityDescHtml(def)}
@@ -1046,11 +1048,12 @@ function handCardHtml(inst: UnitInst, i: number): string {
   const def = UNIT_BY_ID[inst.unitId];
   const f = makeFighter(inst);
   const selCls = sel?.kind === "hand" && sel.index === i ? " selected" : "";
+  const handSyn = synergyBonusFor([...match.human.field, inst], inst);
   return `<div class="card onhand draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="hand" data-i="${i}" data-act="pick-hand">
     ${artHtml(inst.unitId, def.icon, def.art)}
     <div class="cname">${def.name}${inst.stars > 1 ? ` <span class="stars">${"★".repeat(inst.stars)}</span>` : ""}</div>
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(f.cls)}${raceChip(f.race)}</div>
-    <div class="cstats"><span class="atk">⚔ ${f.atk}</span><span class="hp">❤ ${f.hp}</span></div>
+    <div class="cstats"><span class="atk">⚔ ${f.atk}${handSyn.atk ? `<span class="delta"> (+${handSyn.atk})</span>` : ""}</span><span class="hp">❤ ${f.hp}${handSyn.hp ? `<span class="delta"> (+${handSyn.hp})</span>` : ""}</span></div>
     ${keywordsHtml(f.keywords)}
     ${abilityHtml(def)}
     ${abilityDescHtml(def)}
@@ -1086,7 +1089,7 @@ function itemsHtml(): string {
 }
 
 function synergyHtml(): string {
-  const syn = synergiesFor(match.human.field);
+  const syn = synergyPanelFor(match.human.field, match.rules);
   const row = (s: SynergyInfo) => {
     const tiers = s.tiers
       .map((t, k) => `<div class="syn-tier ${s.tier >= k ? "on" : ""}"><b>${t.need}</b> — ${t.text}</div>`)
@@ -1156,7 +1159,7 @@ function helperHtml(): string {
         <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal. As 3 opções ficam travadas ao gerar o Portal: fechar, reabrir ou recarregar a página mostra as mesmas opções. Dá para descartar o Portal por 🪙1 de ouro, menos durante o combate. Sem espaço na mão, o Portal fica pendente e entra sozinho quando abrir espaço.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda cartas por 🪙${sellGoldFor(1)} (★), 🪙${sellGoldFor(2)} (★★) ou 🪙${sellGoldFor(3)} (★★★).</li>
-        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
+        <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. O painel mostra só as classes e raças das regras da partida. As cartas no campo mostram o valor final com sinergia e o bônus em verde, ex.: ⚔ 9 (+4); o log de combate registra cada sinergia ativada dos dois lados. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
         <li>Aperte <b>Pronto — Lutar!</b>. Na fase de grupos: vitória = 3 pts, empate = 1 pt, derrota = 0. Os 4 melhores de cada grupo vão para a fase de vidas (3 ❤). Na fase de vidas, quem perde perde 1 vida.</li>
         <li><b>Partidas assíncronas</b>: quando você luta, seu time fica salvo no servidor. Outros jogadores podem enfrentar esse time depois (aparece “🌐 time de jogador”). Você também enfrenta times salvos de outros jogadores; sem time salvo na rodada, o adversário é um robô.</li>
       </ol>

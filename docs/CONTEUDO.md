@@ -1,4 +1,4 @@
-# Lista de conteúdo — Ilhas do Céu v1.3.0
+# Lista de conteúdo — Ilhas do Céu v1.3.13
 
 Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). Use para revisar e pedir mudanças.
 
@@ -6,15 +6,23 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 - 16 jogadores (2 grupos de 8); grupos: 7 rodadas, vitória 3 pts, empate 1 pt, derrota 0.
 - Top 4 de cada grupo passa para a fase de vidas (3 ❤ cada). Quem perde perde 1 vida.
 - Cada partida sorteia 3 de 4 classes, 3 de 4 raças e 1 carta neutra (Mercenário).
-- A loja vende cartas do deck que respeitam as regras; heróis entram pela loja quando o nível da carta está liberado.
-- Campo: 6 espaços (atacam da esquerda para a direita) · Mão: 6 · Loja: 5 cartas.
+- A loja vende cartas do deck que respeitam as regras; heróis entram pela loja quando o nível do herói está liberado (Nv 3+).
+- Campo: 6 espaços (atacam da esquerda para a direita) · Mão: 7 · Loja: 5 cartas.
+- Fusão: 3 cópias iguais viram uma unidade com +1★. Fusão para ★★ gera um Portal na mão; fusão para ★★★ dá um item.
+- Portal: escolher 1 entre 3 cartas do nível da loja. As opções ficam travadas ao gerar o Portal. Descarte por 🪙1. Portal não funde nem vende. Com a mão cheia, o Portal fica pendente e entra sozinho quando abrir espaço.
+- Compra com a mão cheia só é permitida se a compra completa uma fusão na hora.
 
 ## Economia
-- Ouro da rodada 1: 🪙5; depois 🪙min(12, 2 + rodada).
-- Atualizar loja: 🪙1 em todas as rodadas. Limite por rodada: 2 na rodada 1, sem limite depois.
-- Vender carta: 🪙1.
-- Nível da loja por rodada: R1 = Nv 1; R2–3 = Nv 2; R4–5 = Nv 3; R6–7 = Nv 4; R8+ = Nv 5.
-- Ao subir o nível da loja: escolher 1 entre 3 itens aleatórios (fica pendente no torneio salvo). A Máscara só entra na escolha se a classe Ladina estiver ativa na partida.
+- Ouro da rodada 1: 🪙3; depois 🪙min(10, 2 + rodada). A sobra não acumula para a próxima rodada.
+- Toda carta da loja custa 🪙3, qualquer que seja o nível da carta.
+- Atualizar loja: 🪙1 por reroll, sem limite por rodada; descongela a loja.
+- Vender carta: 🪙1 (★), 🪙3 (★★), 🪙9 (★★★).
+- Loja manual: começa no Nv 1 e só sobe pelo botão Subir loja (Nv 2 = 🪙4, Nv 3 = 🪙6, Nv 4 = 🪙8, Nv 5 = 🪙10). A cada rodada sem subir, o custo cai 🪙1 até 🪙0; ao subir, o desconto zera. Saves antigos sem esse campo usam o nível por rodada (R1 = Nv 1; R2–3 = Nv 2; R4–5 = Nv 3; R6–7 = Nv 4; R8+ = Nv 5).
+- Congelar loja: guarda o slot (inclusive vazio) para a rodada seguinte; slots congelados descongelam sozinhos no início da rodada.
+- Ao subir o nível da loja: escolher 1 entre 3 itens aleatórios (fica pendente no torneio salvo). A Máscara só entra na escolha se a classe Sombra estiver ativa na partida.
+- Robôs: mesmo ouro do jogador; teto de 🪙9 a partir da rodada 10.
+- Ghosts (partidas assíncronas): o jogador pode enfrentar o time salvo de outro jogador. O filtro exige mesma economia (RULES_VERSION), mesma rodada (ou até 2 anteriores), regras da partida, teto de cópias por ouro acumulado + 1 folga por unidade ★★/★★★ e MMR próximo (±200, amplia se faltar). Sem auto-ghost e sem repetir o último oponente; se não houver ghost válido, cai no robô.
+- Retry do resultado: o mesmo torneio nunca aplica XP, moedas ou MMR duas vezes.
 ### Pesos da loja por nível (chance de cada Nv de carta)
 - Loja Nv 1: Nv1 100%
 - Loja Nv 2: Nv1 75% · Nv2 25%
@@ -29,9 +37,9 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 ## Classes
 | id | nome | ícone | 2 unidades | 4 unidades |
 |---|---|---|---|---|
-| ladina | Ladina | 🗡️ | Ladinas ganham +2⚔ | Ladinas ganham +4⚔ |
-| guardiao | Guardião | 🛡️ | Guardiões ganham +4❤ | Guardiões ganham +8❤ e Provocar |
-| feiticeira | Feiticeira | ✨ | Feiticeiras ganham +2⚔ | Feiticeiras ganham +4⚔ e +2❤ |
+| ladina | Sombra | 🗡️ | Sombras ganham +2⚔ | Sombras ganham +4⚔ |
+| guardiao | Guarda | 🛡️ | Guardas ganham +4❤ | Guardas ganham +8❤ e Provocar |
+| feiticeira | Magia | ✨ | Magias ganham +2⚔ | Magias ganham +4⚔ e +2❤ |
 | fera | Fera | 🐾 | Feras ganham +1⚔ e +1❤ | Feras ganham +3⚔ e +3❤ |
 
 ## Raças
@@ -43,17 +51,24 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 | besta | Besta | 🐾 | Bestas ganham +2❤ | Bestas ganham +2⚔ e +4❤ |
 
 ## Palavras-chave
-- **Provocar** — Provocar — tem de ser atacado antes dos outros.
-- **Rajada** — Rajada — ataca duas vezes.
-- **Vampiro** — Vampiro — cura-se com o dano que causa.
-- **Escudo** — Escudo — ignora o primeiro dano.
-- **Reviver** — Reviver — ao cair, volta com 1❤ uma vez.
-- **Último suspiro** — Último suspiro — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório.
+- **Provocar** — tem de ser atacado antes dos outros.
+- **Rajada** — ataca duas vezes.
+- **Vampiro** — cura-se com o dano que causa.
+- **Escudo** — ignora o primeiro dano.
+- **Reviver** — ao cair, volta com 1❤ uma vez.
+- **Último suspiro** — ao cair, causa dano igual ao seu ⚔ a um inimigo aleatório.
+- **Furtivo** — não pode ser alvo de ataques enquanto houver outro aliado visível vivo; perde o Furtivo ao atacar. Se todos estiverem furtivos, podem ser alvos.
+
+## Habilidades (fora de combate / ao entrar)
+- **Cura** — no início do combate e/ou ao atacar, cura o aliado vivo com maior HP faltando, sem passar do HP máximo.
+- **Invocar** — coloca uma ficha no campo quando a carta morre ou quando é jogada. A ficha herda classe e raça e multiplica os atributos pelas estrelas. Campo cheio não invoca.
+- **Ao Jogar** — efeito que dispara uma vez por rodada, quando a carta entra no campo pela primeira vez. Reposicionar não dispara de novo.
+- Heróis têm 1 habilidade cada (ativa com custo em ❤ ou passiva): Rajada de Vento, Forja, Sombra.
 
 ## Itens (dados na evolução de estrela e no level-up)
 | id | nome | ícone | efeito | restrição |
 |---|---|---|---|---|
-| mascara | Máscara | 🎭 | Só em Ladina: +2⚔, +2❤ e Vampiro. | só Ladina |
+| mascara | Máscara | 🎭 | Só em Sombra: +2⚔, +2❤ e Vampiro. | só Sombra |
 | forca | Bônus de Força | 💪 | +3⚔. | qualquer unidade |
 | vigor | Bônus de Vigor | ❤️ | +4❤. | qualquer unidade |
 | escudo | Bônus de Escudo | 🛡️ | Dá Escudo. | qualquer unidade |
@@ -67,62 +82,62 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | asa | Asa de Brisa | Comum | Fera | Besta | 2 | 1 | Rajada | 🪶 |
-| broto | Broto de Luz | Comum | Feiticeira | Elfo | 1 | 2 | Reviver | 🌱 |
-| escudeiro | Escudeiro | Comum | Guardião | Humano | 1 | 2 | Provocar, Escudo | 🛡️ |
-| faisca | Faísca | Comum | Ladina | Elfo | 2 | 1 | — | ⚡ / faisca |
-| gatuno | Gatuno da Vila | Comum | Ladina | Humano | 2 | 1 | — | 🗡️ |
-| pedrinha | Pedrinha Viva | Comum | Guardião | Anão | 1 | 3 | Provocar | 🪨 |
-| raposinha | Raposinha Astuta | Comum | Ladina | Besta | 2 | 1 | — | 🦊 / raposa |
-| musgo | Musgo Rubro | Rara | Feiticeira | Besta | 1 | 2 | Vampiro, Último suspiro | 🍄 |
+| broto | Broto de Luz | Comum | Magia | Elfo | 1 | 2 | Reviver | 🌱 |
+| escudeiro | Escudeiro | Comum | Guarda | Humano | 1 | 2 | Provocar, Escudo | 🛡️ |
+| faisca | Faísca | Comum | Sombra | Elfo | 2 | 1 | — | ⚡ / faisca |
+| gatuno | Gatuno da Vila | Comum | Sombra | Humano | 2 | 1 | — | 🗡️ |
+| pedrinha | Pedrinha Viva | Comum | Guarda | Anão | 1 | 3 | Provocar | 🪨 |
+| raposinha | Raposinha Astuta | Comum | Sombra | Besta | 2 | 1 | — | 🦊 / raposa |
+| musgo | Musgo Rubro | Rara | Magia | Besta | 1 | 2 | Vampiro, Último suspiro | 🍄 |
 
 ### Nv 2 (8 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | cabra | Cabra da Colina | Comum | Fera | Besta | 2 | 3 | Vampiro | 🐐 |
 | lobo | Lobo de Névoa | Comum | Fera | Besta | 3 | 2 | — | 🐺 / lobo |
-| mestre | Mestre Espadachim | Comum | Ladina | Humano | 3 | 2 | — | ⚔️ |
-| tartaruga | Tartaruga de Coral | Comum | Guardião | Besta | 1 | 5 | Provocar | 🐢 |
-| curandeira | Curandeira da Vila | Rara | Feiticeira | Humano | 1 | 3 | Vampiro, Reviver | 🌿 |
-| escaravelho | Escaravelho Rúnico | Rara | Guardião | Anão | 2 | 2 | Escudo | 🪲 |
-| ladina | Ladina | Rara | Ladina | Elfo | 2 | 2 | Rajada | 🗡️ / ladina |
-| ursozinho | Urso Jovem | Rara | Guardião | Besta | 2 | 3 | Último suspiro | 🐻 / urso |
+| mestre | Mestre Espadachim | Comum | Sombra | Humano | 3 | 2 | — | ⚔️ |
+| tartaruga | Tartaruga de Coral | Comum | Guarda | Besta | 1 | 5 | Provocar | 🐢 |
+| curandeira | Curandeira da Vila | Rara | Magia | Humano | 1 | 3 | Vampiro, Reviver | 🌿 |
+| escaravelho | Escaravelho Rúnico | Rara | Guarda | Anão | 2 | 2 | Escudo | 🪲 |
+| ladina | Sombra | Rara | Sombra | Elfo | 2 | 2 | Rajada | 🗡️ / ladina |
+| ursozinho | Urso Jovem | Rara | Guarda | Besta | 2 | 3 | Último suspiro | 🐻 / urso |
 
 ### Nv 3 (9 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
-| baleia | Baleia das Nuvens | Rara | Feiticeira | Besta | 2 | 6 | Vampiro, Último suspiro | 🐋 |
+| baleia | Baleia das Nuvens | Rara | Magia | Besta | 2 | 6 | Vampiro, Último suspiro | 🐋 |
 | cacador | Caçador de Feras | Rara | Fera | Humano | 4 | 2 | Rajada | 🏹 |
-| garca | Garça de Papel | Rara | Feiticeira | Elfo | 4 | 3 | Rajada | 🕊️ / garca |
-| ourico | Ouriço de Ferro | Rara | Guardião | Anão | 2 | 3 | Provocar, Escudo | 🦔 |
-| raposa | Raposa Astral | Rara | Ladina | Elfo | 3 | 3 | Rajada, Vampiro | 🦊 / raposa |
+| garca | Garça de Papel | Rara | Magia | Elfo | 4 | 3 | Rajada | 🕊️ / garca |
+| ourico | Ouriço de Ferro | Rara | Guarda | Anão | 2 | 3 | Provocar, Escudo | 🦔 |
+| raposa | Raposa Astral | Rara | Sombra | Elfo | 3 | 3 | Rajada, Vampiro | 🦊 / raposa |
 | tigre | Tigre de Âmbar | Rara | Fera | Besta | 4 | 2 | Escudo | 🐅 |
-| urso | Urso de Geada | Rara | Guardião | Besta | 3 | 5 | Provocar, Último suspiro | 🐻 / urso |
-| capitao | Capitão da Guarda | Épica | Guardião | Humano | 3 | 5 | Provocar, Reviver | 🛡️ |
+| urso | Urso de Geada | Rara | Guarda | Besta | 3 | 5 | Provocar, Último suspiro | 🐻 / urso |
+| capitao | Capitão da Guarda | Épica | Guarda | Humano | 3 | 5 | Provocar, Reviver | 🛡️ |
 | mercenario | Mercenário | Épica | neutro | neutro | 4 | 4 | Escudo | 🪖 |
 
 ### Nv 4 (8 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
-| arcanista | Arcanista Élfico | Rara | Feiticeira | Elfo | 5 | 4 | Rajada | ✨ / faisca |
-| cometa | Arauto do Cometa | Épica | Feiticeira | Elfo | 5 | 4 | Vampiro, Reviver | ☄️ |
-| assassino | Assassino Real | Épica | Ladina | Humano | 6 | 3 | Rajada | 🗡️ |
-| lua | Lâmina da Lua | Épica | Ladina | Elfo | 5 | 4 | Rajada | 🌙 |
+| arcanista | Arcanista Élfico | Rara | Magia | Elfo | 5 | 4 | Rajada | ✨ / faisca |
+| cometa | Arauto do Cometa | Épica | Magia | Elfo | 5 | 4 | Vampiro, Reviver | ☄️ |
+| assassino | Assassino Real | Épica | Sombra | Humano | 6 | 3 | Rajada | 🗡️ |
+| lua | Lâmina da Lua | Épica | Sombra | Elfo | 5 | 4 | Rajada | 🌙 |
 | lobao | Lobo Alfa | Épica | Fera | Besta | 5 | 5 | Rajada | 🐺 / lobo |
-| muralha | Muralha de Nuvem | Épica | Guardião | Anão | 3 | 8 | Provocar, Escudo | 🛡️ |
+| muralha | Muralha de Nuvem | Épica | Guarda | Anão | 3 | 8 | Provocar, Escudo | 🛡️ |
 | onca | Onça das Nuvens | Épica | Fera | Besta | 5 | 5 | Vampiro | 🐆 |
-| paladino | Paladino do Céu | Épica | Guardião | Humano | 5 | 6 | Provocar, Último suspiro | 🛡️ |
+| paladino | Paladino do Céu | Épica | Guarda | Humano | 5 | 6 | Provocar, Último suspiro | 🛡️ |
 
 ### Nv 5 (8 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
-| arquimaga | Arquimaga Élfica | Épica | Feiticeira | Elfo | 6 | 6 | Rajada | ✨ / garca |
+| arquimaga | Arquimaga Élfica | Épica | Magia | Elfo | 6 | 6 | Rajada | ✨ / garca |
 | dragao | Dragão das Nuvens | Lendária | Fera | Besta | 8 | 7 | Vampiro | 🐉 |
-| estrela | Estrela Cadente | Lendária | Feiticeira | Elfo | 7 | 6 | Rajada, Último suspiro | 🌠 |
-| general | General Anão | Lendária | Guardião | Anão | 6 | 9 | Provocar, Último suspiro | 🪓 |
-| mestre_ladrao | Mestre dos Ladrões | Lendária | Ladina | Humano | 7 | 5 | Vampiro, Reviver | 🗡️ |
-| mascaras | Rainha das Máscaras | Lendária | Ladina | Elfo | 6 | 5 | Rajada, Vampiro, Último suspiro | 🎭 / ladina |
+| estrela | Estrela Cadente | Lendária | Magia | Elfo | 7 | 6 | Rajada, Último suspiro | 🌠 |
+| general | General Anão | Lendária | Guarda | Anão | 6 | 9 | Provocar, Último suspiro | 🪓 |
+| mestre_ladrao | Mestre dos Ladrões | Lendária | Sombra | Humano | 7 | 5 | Vampiro, Reviver | 🗡️ |
+| mascaras | Rainha das Máscaras | Lendária | Sombra | Elfo | 6 | 5 | Rajada, Vampiro, Último suspiro | 🎭 / ladina |
 | raposa_nove | Raposa das Nove Caudas | Lendária | Fera | Elfo | 7 | 6 | Rajada, Reviver | 🦊 / raposa |
-| tita | Titã de Névoa | Lendária | Guardião | Anão | 5 | 10 | Provocar, Escudo | 🗿 |
+| tita | Titã de Névoa | Lendária | Guarda | Anão | 5 | 10 | Provocar, Escudo | 🗿 |
 
 ## Heróis (neutros, 1 habilidade cada)
 | id | nome | Nv | raridade | tipo | habilidade | ⚔ | ❤ | ícone |
@@ -135,4 +150,9 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 - Heróis: campo `hero` (tipo ativa/passiva, habilidade, custo) e `rarity` já existem no `UnitDef`. Sem passiva + ativa juntas agora.
 - Adjacência do campo: `adjacentSlots`, `fieldAdjacencies`, `ADJACENCY_MIN_COST` (3) em `src/core.ts`. Só vale para unidades não-heróis de Nv 3+ (rara ou melhor); ainda sem efeito ativo e nada no T1.
 
-Total: 41 cartas, 3 heróis, 4 classes, 4 raças, 8 itens, 6 palavras-chave.
+Total: 41 cartas, 3 heróis, 4 classes, 4 raças, 8 itens, 7 palavras-chave e 3 habilidades (Cura, Invocar, Ao Jogar).
+
+## Progressão e online
+- MMR: base 1000, mínimo 100. Delta por colocação: #1 +40, #2 +20, #3 +5, #4–#5 −10, #6–#8 −20. Aplicado uma vez por torneio (idempotente por `tournamentId`).
+- Torneio em andamento: salvo no servidor a cada ação; "Continuar torneio" na tela inicial; restore tolerante para saves antigos e danificados.
+- Contas em Neon Postgres (ou arquivos `data/` sem `DATABASE_URL`).

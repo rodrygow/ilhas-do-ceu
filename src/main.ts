@@ -783,6 +783,12 @@ function continueTournament(): void {
 async function loadGhost(): Promise<void> {
   if (!account || !tour) return;
   const t = tour;
+  // Ghost da rodada já salvo no save: reutiliza direto, sem chamar o servidor.
+  if (t.humanGhost()) {
+    ghostLoading = false;
+    if (screen === "game" && view === "recruit") render();
+    return;
+  }
   ghostLoading = true;
   render();
   const res = await api("/api/teams/opponent", {
@@ -795,8 +801,10 @@ async function loadGhost(): Promise<void> {
     lastOpponent: t.lastOpponentId,
   });
   if (tour !== t) return;
-  if (res.ok && res.data.team) t.applyGhost(res.data.team as unknown as GhostTeam);
+  const applied = res.ok && res.data.team ? t.applyGhost(res.data.team as unknown as GhostTeam) : false;
   ghostLoading = false;
+  // Guarda o ghost aplicado no save para o reload não trocar de adversário.
+  if (applied) void persistRun();
   if (screen === "game" && view === "recruit") render();
 }
 
@@ -813,21 +821,24 @@ async function submitTeam(): Promise<void> {
   });
 }
 
-async function saveResult(): Promise<void> {
-  if (!account || !tour) return;
-  const gained = tour.humanXp();
-  const coins = tour.humanCoins();
-  const won = tour.humanChampion;
+async function saveResult(): Promise<boolean> {
+  if (!account || !tour) return false;
+  const t = tour;
+  const acc = account;
+  const gained = t.humanXp();
+  const coins = t.humanCoins();
   xpGained = gained;
   coinsGained = coins;
   saveState = "saving";
-  const before = account.level;
+  if (screen === "game" && view === "end") render();
+  const before = acc.level;
+  // Mesmo tournamentId em todo retry: o servidor não aplica XP, moedas ou MMR duas vezes.
   const res = await api("/api/account/result", {
-    username: account.username,
+    username: acc.username,
     pin: sessionPin,
-    tournamentId: `t${tour.seed}`,
-    summary: tour.humanSummary(),
-    placement: tour.placement,
+    tournamentId: `t${t.seed}`,
+    summary: t.humanSummary(),
+    placement: t.placement,
   });
   const saved = res.data.account as unknown as Account | undefined;
   if (res.ok && saved && saved.username) {
@@ -838,6 +849,18 @@ async function saveResult(): Promise<void> {
     saveState = "error";
   }
   if (screen === "game" && view === "end") render();
+  return saveState === "saved";
+}
+
+// Envia o resultado final. O save só é apagado quando o servidor confirma (200 OK).
+function submitFinalResult(): void {
+  if (saveState === "saving") return;
+  saveState = "saving";
+  if (screen === "game" && view === "end") render();
+  void saveResult().then((ok) => {
+    if (ok) clearSavedRun();
+    if (screen === "game" && view === "end") render();
+  });
 }
 
 // ---------- jogo: cabeçalho e torneio ----------
@@ -1444,6 +1467,7 @@ function endHtml(): string {
       ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">🪙 +${coinsGained} moedas para a loja de boosters</p>` : ""}
       <div class="diary">${summary}</div>
       <div class="actions">
+        ${saveState === "error" ? `<button class="btn primary" data-act="retry-save">Tentar salvar novamente</button>` : ""}
         <button class="btn primary" data-act="play">Jogar de novo</button>
         <button class="btn" data-act="home">Voltar ao início</button>
       </div>
@@ -1853,8 +1877,8 @@ async function startFight(): Promise<void> {
   fighting = false;
   diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
   if (out.finished) {
-    clearSavedRun();
-    void saveResult();
+    // O save só é apagado depois que saveResult() retorna 200 OK.
+    submitFinalResult();
   }
   const res = out.result;
   const rv = t.resolved;
@@ -1900,7 +1924,7 @@ function continueAfterBattle(): void {
   battle = null;
   sel = null;
   if (tour.finished) {
-    clearSavedRun();
+    // Se o resultado ainda não foi gravado, mantém o save intacto para o retry.
     view = "end";
     render();
     return;
@@ -2188,6 +2212,9 @@ document.addEventListener("click", (ev) => {
     }
     case "fight":
       void startFight();
+      break;
+    case "retry-save":
+      if (saveState === "error") submitFinalResult();
       break;
     case "skip":
       finishBattle();

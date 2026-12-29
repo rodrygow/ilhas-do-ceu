@@ -612,6 +612,7 @@ export interface SavedTournamentState {
   nextUid: number;
   resolved?: ResolvedRound | null; // resultado gravado da rodada atual (opcional: save antigo não tem)
   lastOpponent?: string | null; // dono do último ghost enfrentado (v1.3.10+)
+  ghost?: GhostTeam | null; // ghost aplicado à rodada atual (v1.3.12+); save antigo não tem
 }
 
 function copyUnits(list: UnitInst[]): UnitInst[] {
@@ -619,6 +620,7 @@ function copyUnits(list: UnitInst[]): UnitInst[] {
 }
 
 export function saveTournamentState(t: Tournament): SavedTournamentState {
+  const ghost = t.humanGhost();
   return {
     seed: t.seed,
     phase: t.phase,
@@ -682,6 +684,7 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
     nextUid: t.nextUid,
     resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
     lastOpponent: t.lastOpponentId,
+    ghost: ghost ? { ...ghost, team: copyUnits(ghost.team) } : null,
   };
 }
 
@@ -910,7 +913,7 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
     const choices: string[] = [];
     if (!Array.isArray(rawChoices)) return choices;
     for (const x of rawChoices.slice(0, 3)) {
-      if (typeof x === "string" && UNIT_BY_ID[x] && !choices.includes(x)) choices.push(x);
+      if (typeof x === "string" && UNIT_BY_ID[x]) choices.push(x);
     }
     return choices;
   };
@@ -976,6 +979,30 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   for (const p of t.match.pendingPortals) maxUid = Math.max(maxUid, p.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
+  // Ghost já aplicado à rodada (v1.3.12+): reutiliza no reload sem buscar de novo.
+  // Save antigo sem o campo segue sem ghost e o cliente busca normalmente.
+  if (raw.ghost !== undefined && raw.ghost !== null) {
+    if (!isObj(raw.ghost)) return fail("ghost da rodada inválido");
+    const gv = raw.ghost;
+    const gTeam = parseUnits(gv.team, 6, false, "time do ghost da rodada");
+    const gRound = intIn(gv.round, 1, MAX_LIVES_ROUNDS) ?? round;
+    if (gTeam && gTeam.length > 0 && gRound === round) {
+      const savedGhost: GhostTeam = {
+        owner: typeof gv.owner === "string" && gv.owner ? gv.owner.slice(0, 64) : undefined,
+        nickname: typeof gv.nickname === "string" ? gv.nickname.slice(0, 16) : "Jogador",
+        avatar: typeof gv.avatar === "string" ? gv.avatar.slice(0, 8) : "🦊",
+        level: intIn(gv.level, 1, 99) ?? 1,
+        round: gRound,
+        rulesVersion: typeof gv.rulesVersion === "string" ? gv.rulesVersion : undefined,
+        mmr: typeof gv.mmr === "number" ? gv.mmr : undefined,
+        team: gTeam,
+      };
+      const prevLastOpponent = t.lastOpponentId;
+      t.applyGhost(savedGhost);
+      // Mantém o último oponente gravado no save (save antigo pode não ter o campo).
+      t.lastOpponentId = prevLastOpponent;
+    }
+  }
   // sorteios seguintes continuam diferentes do início da partida
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
   t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);

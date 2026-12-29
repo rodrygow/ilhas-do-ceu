@@ -1505,7 +1505,9 @@ class Match {
     const pool = this.shopPool().filter((u) => u.cost <= level);
     const choices = [];
     for (let n = 0;n < 3; n++) {
-      const avail = pool.filter((u) => !choices.includes(u.id));
+      let avail = pool.filter((u) => !choices.includes(u.id));
+      if (avail.length === 0)
+        avail = pool;
       if (avail.length === 0)
         break;
       let roll = this.rand();
@@ -1955,10 +1957,37 @@ function maxGhostStarsForRound(round) {
     return 2;
   return 1;
 }
+var GHOST_STAR_COPIES = { 1: 1, 2: 3, 3: 9 };
+function ghostCopies(team) {
+  let total = 0;
+  for (const u of team) {
+    if (u.unitId === "portal")
+      continue;
+    total += GHOST_STAR_COPIES[u.stars] ?? 1;
+  }
+  return total;
+}
+function maxGhostCopiesForRound(round) {
+  return Math.floor(cumulativeGoldForRound(Math.max(1, round)) / SHOP_CARD_COST);
+}
+function ghostPortalFreeCopies(team) {
+  let free = 0;
+  for (const u of team) {
+    if (u.unitId === "portal")
+      continue;
+    if (u.stars >= 2)
+      free++;
+  }
+  return free;
+}
+function maxGhostCopiesForTeam(team, round) {
+  return maxGhostCopiesForRound(round) + ghostPortalFreeCopies(team);
+}
 function capGhostTeam(team, round) {
   const maxUnits = maxGhostUnitsForRound(round);
-  const maxStars = maxGhostStarsForRound(round);
-  const keepItems = maxStars >= 3;
+  const baseStars = maxGhostStarsForRound(round);
+  const maxStars = ghostCopies(team) <= maxGhostCopiesForTeam(team, round) ? 3 : baseStars;
+  const keepItems = baseStars >= 3;
   return [...team].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, maxUnits).map((u, i) => {
     const stars = Math.min(u.stars, maxStars);
     const out = { uid: i + 1, unitId: u.unitId, stars };
@@ -2396,6 +2425,7 @@ function copyUnits(list) {
   return list.map((u) => u.items && u.items.length ? { ...u, items: [...u.items] } : { ...u });
 }
 function saveTournamentState(t) {
+  const ghost = t.humanGhost();
   return {
     seed: t.seed,
     phase: t.phase,
@@ -2453,7 +2483,8 @@ function saveTournamentState(t) {
     humanGroupPos: t.humanGroupPos,
     nextUid: t.nextUid,
     resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
-    lastOpponent: t.lastOpponentId
+    lastOpponent: t.lastOpponentId,
+    ghost: ghost ? { ...ghost, team: copyUnits(ghost.team) } : null
   };
 }
 function isObj(v) {
@@ -2687,7 +2718,7 @@ function restoreTournamentState(raw) {
     if (!Array.isArray(rawChoices))
       return choices;
     for (const x of rawChoices.slice(0, 3)) {
-      if (typeof x === "string" && UNIT_BY_ID[x] && !choices.includes(x))
+      if (typeof x === "string" && UNIT_BY_ID[x])
         choices.push(x);
     }
     return choices;
@@ -2760,13 +2791,35 @@ function restoreTournamentState(raw) {
     maxUid = Math.max(maxUid, p.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
+  if (raw.ghost !== undefined && raw.ghost !== null) {
+    if (!isObj(raw.ghost))
+      return fail("ghost da rodada inválido");
+    const gv = raw.ghost;
+    const gTeam = parseUnits(gv.team, 6, false, "time do ghost da rodada");
+    const gRound = intIn(gv.round, 1, MAX_LIVES_ROUNDS) ?? round;
+    if (gTeam && gTeam.length > 0 && gRound === round) {
+      const savedGhost = {
+        owner: typeof gv.owner === "string" && gv.owner ? gv.owner.slice(0, 64) : undefined,
+        nickname: typeof gv.nickname === "string" ? gv.nickname.slice(0, 16) : "Jogador",
+        avatar: typeof gv.avatar === "string" ? gv.avatar.slice(0, 8) : "\uD83E\uDD8A",
+        level: intIn(gv.level, 1, 99) ?? 1,
+        round: gRound,
+        rulesVersion: typeof gv.rulesVersion === "string" ? gv.rulesVersion : undefined,
+        mmr: typeof gv.mmr === "number" ? gv.mmr : undefined,
+        team: gTeam
+      };
+      const prevLastOpponent = t.lastOpponentId;
+      t.applyGhost(savedGhost);
+      t.lastOpponentId = prevLastOpponent;
+    }
+  }
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
   t.match.rand = rng((seed ^ Math.imul(round, 40503)) >>> 0);
   return t;
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.11";
+var APP_VERSION = "1.3.12";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3416,6 +3469,12 @@ async function loadGhost() {
   if (!account || !tour)
     return;
   const t = tour;
+  if (t.humanGhost()) {
+    ghostLoading = false;
+    if (screen === "game" && view === "recruit")
+      render();
+    return;
+  }
   ghostLoading = true;
   render();
   const res = await api("/api/teams/opponent", {
@@ -3429,9 +3488,10 @@ async function loadGhost() {
   });
   if (tour !== t)
     return;
-  if (res.ok && res.data.team)
-    t.applyGhost(res.data.team);
+  const applied = res.ok && res.data.team ? t.applyGhost(res.data.team) : false;
   ghostLoading = false;
+  if (applied)
+    persistRun();
   if (screen === "game" && view === "recruit")
     render();
 }
@@ -3450,20 +3510,23 @@ async function submitTeam() {
 }
 async function saveResult() {
   if (!account || !tour)
-    return;
-  const gained = tour.humanXp();
-  const coins = tour.humanCoins();
-  const won = tour.humanChampion;
+    return false;
+  const t = tour;
+  const acc = account;
+  const gained = t.humanXp();
+  const coins = t.humanCoins();
   xpGained = gained;
   coinsGained = coins;
   saveState = "saving";
-  const before = account.level;
+  if (screen === "game" && view === "end")
+    render();
+  const before = acc.level;
   const res = await api("/api/account/result", {
-    username: account.username,
+    username: acc.username,
     pin: sessionPin,
-    tournamentId: `t${tour.seed}`,
-    summary: tour.humanSummary(),
-    placement: tour.placement
+    tournamentId: `t${t.seed}`,
+    summary: t.humanSummary(),
+    placement: t.placement
   });
   const saved = res.data.account;
   if (res.ok && saved && saved.username) {
@@ -3475,6 +3538,20 @@ async function saveResult() {
   }
   if (screen === "game" && view === "end")
     render();
+  return saveState === "saved";
+}
+function submitFinalResult() {
+  if (saveState === "saving")
+    return;
+  saveState = "saving";
+  if (screen === "game" && view === "end")
+    render();
+  saveResult().then((ok) => {
+    if (ok)
+      clearSavedRun();
+    if (screen === "game" && view === "end")
+      render();
+  });
 }
 function headerHtml() {
   const t = tour;
@@ -4002,6 +4079,7 @@ function endHtml() {
       ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">\uD83E\uDE99 +${coinsGained} moedas para a loja de boosters</p>` : ""}
       <div class="diary">${summary}</div>
       <div class="actions">
+        ${saveState === "error" ? `<button class="btn primary" data-act="retry-save">Tentar salvar novamente</button>` : ""}
         <button class="btn primary" data-act="play">Jogar de novo</button>
         <button class="btn" data-act="home">Voltar ao início</button>
       </div>
@@ -4384,8 +4462,7 @@ async function startFight() {
   fighting = false;
   diary = [...out.notes.slice().reverse(), ...diary].slice(0, 16);
   if (out.finished) {
-    clearSavedRun();
-    saveResult();
+    submitFinalResult();
   }
   const res = out.result;
   const rv = t.resolved;
@@ -4432,7 +4509,6 @@ function continueAfterBattle() {
   battle = null;
   sel = null;
   if (tour.finished) {
-    clearSavedRun();
     view = "end";
     render();
     return;
@@ -4738,6 +4814,10 @@ document.addEventListener("click", (ev) => {
     }
     case "fight":
       startFight();
+      break;
+    case "retry-save":
+      if (saveState === "error")
+        submitFinalResult();
       break;
     case "skip":
       finishBattle();

@@ -42,6 +42,7 @@ import {
   DEFAULT_MMR,
   MIN_MMR,
   applyMmrOnce,
+  applyResultOnce,
   coinReward,
   levelForXp,
   mmrDeltaForPlacement,
@@ -58,9 +59,11 @@ import {
   RULES_VERSION,
   capGhostTeam,
   ghostCopies,
+  ghostPortalFreeCopies,
   isGhostEligible,
   isGhostTeamAllowed,
   maxGhostCopiesForRound,
+  maxGhostCopiesForTeam,
   maxGhostStarsForRound,
   maxGhostUnitsForRound,
   pickGhostCandidate,
@@ -1906,9 +1909,9 @@ console.log("v1.3.9 ok: ouro 3->10, carta a 3, upgrade manual com desconto, cong
   });
   const unit = (id: string, stars: 1 | 2 | 3 = 1): UnitInst => ({ uid: 1, unitId: id, stars });
 
-  // Teto de copias: R4 com mais de 6 copias e descartado; 6 copias passa.
-  const overR4 = mk("a", 4, [unit(allowedId, 2), unit(allowedId), unit(allowedId), unit(allowedId), unit(allowedId)]);
-  assert(ghostCopies(overR4.team) === 7 && !isGhostEligible(overR4, ctx), "R4 com mais de 6 copias e descartado");
+  // Teto de copias: R4 passa de 6 + 1 folga por ★★; 8 copias com 1 ★★ e descartado.
+  const overR4 = mk("a", 4, [unit(allowedId, 2), unit(allowedId), unit(allowedId), unit(allowedId), unit(allowedId), unit(allowedId)]);
+  assert(ghostCopies(overR4.team) === 8 && !isGhostEligible(overR4, ctx), "R4 acima do teto com folga do Portal e descartado");
   const okR4 = mk("a", 4, [unit(allowedId, 2), unit(allowedId), unit(allowedId), unit(allowedId)]);
   assert(ghostCopies(okR4.team) === 6 && isGhostEligible(okR4, ctx), "R4 com 6 copias e aceito");
   const portalTeam = [unit(allowedId), { uid: 2, unitId: "portal", stars: 1 as const }];
@@ -2146,3 +2149,227 @@ console.log("v1.3.10 ok: ghosts justos (schema, teto de copias, regras, fallback
   assert(!!trOld2 && trOld2.match.openPortal(0) && sameChoices(trOld2.match.portalOffer!.choices, oldFirst), "opcoes sorteadas do Portal antigo persistem no reload");
 }
 console.log("v1.3.11 ok: Portal com opcoes travadas, descarte por 1 de ouro, pendentes em ordem e migracao");
+
+// 19) v1.3.12: teto de ghost com carta gratis do Portal (R4/R5), ghost salvo no
+// save sem reroll, save preservado no retry idempotente e Portal sempre com 3 opcoes
+{
+  // Portal sempre com 3 opcoes: pool elegivel de 2 tipos repete um tipo elegivel.
+  let mDupPool: Match | null = null;
+  let dupIds: string[] = [];
+  for (let seed = 3200; seed < 3250 && !mDupPool; seed++) {
+    const probe = new Match(seed);
+    const lvl1 = unitsForRules(probe.rules).filter((u) => !u.hero && u.cost === 1);
+    const ids = [...new Set(lvl1.map((u) => u.id))];
+    if (ids.length < 2) continue;
+    const cand = new Match(seed, ids.slice(0, 2));
+    cand.startRound();
+    if (cand.shopPool().length === 2) {
+      mDupPool = cand;
+      dupIds = ids.slice(0, 2);
+    }
+  }
+  assert(!!mDupPool, "existe partida com pool elegivel de 2 tipos");
+  const mp = mDupPool!;
+  mp.hand = [{ uid: 500, unitId: PORTAL_ID, stars: 1 }];
+  assert(mp.openPortal(0), "Portal abre com pool de 2 tipos");
+  const three = mp.portalOffer!.choices;
+  assert(
+    three.length === 3 && three.every((id) => dupIds.includes(id)) && new Set(three).size < 3,
+    "Portal completa 3 opcoes repetindo tipo elegivel",
+  );
+  mp.cancelPortal();
+  // Save/reload mantem as 3 opcoes, inclusive repetidas.
+  const tDup = new Tournament(3201, { nickname: "Portal", avatar: "🦊", level: 1 }, starterDeck());
+  tDup.startNextRound();
+  tDup.match.hand = [{ uid: 501, unitId: PORTAL_ID, stars: 1 }];
+  const dPool = tDup.match.shopPool().filter((u) => u.cost <= tDup.match.shopLevel());
+  const dA = dPool[0].id;
+  const dB = dPool[1]?.id ?? dA;
+  tDup.match.portalChoices.set(501, [dA, dA, dB]);
+  const rDup = restoreTournamentState(JSON.parse(JSON.stringify(saveTournamentState(tDup))))!;
+  assert(!!rDup && rDup.match.openPortal(0), "Portal com opcoes repetidas reabre depois do reload");
+  const rChoices = rDup.match.portalOffer!.choices;
+  assert(
+    rChoices.length === 3 && [...rChoices].sort().join(",") === [dA, dA, dB].sort().join(","),
+    "reload preserva as 3 opcoes do Portal mesmo com repeticao",
+  );
+  rDup.match.cancelPortal();
+
+  // Teto de ghost com Portal real: Match compra, funde e escolhe carta do Portal na R4 e R5.
+  const probeGhost = new Match(3210);
+  const cost1Ghost = [
+    ...new Set(unitsForRules(probeGhost.rules).filter((u) => !u.hero && u.cost === 1).map((u) => u.id)),
+  ];
+  assert(cost1Ghost.length >= 2, "regras da partida de ghost tem 2 tipos de custo 1");
+  const ghostA = cost1Ghost[0];
+  const ghostB = cost1Ghost[1];
+  const mGhost = new Match(3210, [ghostA, ghostB]);
+  const usePortalsFor = (g: Match, target: string): void => {
+    for (let k = 0; k < 20; k++) {
+      const pi = g.hand.findIndex((u) => u.unitId === PORTAL_ID);
+      if (pi < 0) break;
+      if (!g.openPortal(pi)) break;
+      const pick = g.portalOffer!.choices.includes(target) ? target : g.portalOffer!.choices[0];
+      if (!g.choosePortal(pick)) {
+        g.cancelPortal();
+        break;
+      }
+    }
+  };
+  const moveHandToField = (g: Match): void => {
+    while (g.hand.some((u) => u.unitId !== PORTAL_ID) && g.human.field.length < FIELD_SIZE) {
+      const hi = g.hand.findIndex((u) => u.unitId !== PORTAL_ID);
+      g.moveHandToField(hi, g.human.field.length);
+    }
+  };
+  const ghostRound = (g: Match, buyId: string, portalPick: string): void => {
+    let buys = 0;
+    while (g.gold >= SHOP_CARD_COST && buys++ < 10) {
+      g.shop = [buyId, null, null, null, null];
+      if (!g.buy(0)) break;
+    }
+    usePortalsFor(g, portalPick);
+    moveHandToField(g);
+    usePortalsFor(g, portalPick);
+    moveHandToField(g);
+  };
+  const ghostCtx = (round: number): GhostDrawContext => ({
+    round,
+    self: "eu",
+    mmr: 1000,
+    classes: mGhost.rules.classes,
+    races: mGhost.rules.races,
+    neutralId: mGhost.rules.neutralId,
+    lastOpponent: null,
+  });
+  const ghostCandidate = (team: UnitInst[], round: number): GhostCandidate => ({
+    owner: "outro",
+    nickname: "Outro",
+    avatar: "🦊",
+    level: 5,
+    round,
+    rulesVersion: RULES_VERSION,
+    mmr: 1000,
+    team,
+  });
+  const ghostPlan: { buy: string; pick: string }[] = [
+    { buy: ghostA, pick: ghostA },
+    { buy: ghostA, pick: ghostA },
+    { buy: ghostA, pick: ghostB },
+    { buy: ghostB, pick: ghostA },
+    { buy: ghostA, pick: ghostB },
+  ];
+  for (let r = 1; r <= 4; r++) {
+    mGhost.startRound();
+    ghostRound(mGhost, ghostPlan[r - 1].buy, ghostPlan[r - 1].pick);
+  }
+  const teamR4 = [...mGhost.human.field];
+  const copiesR4 = ghostCopies(teamR4);
+  const freeR4 = ghostPortalFreeCopies(teamR4);
+  assert(freeR4 >= 1 && freeR4 === teamR4.filter((u) => u.stars >= 2).length, "R4 guarda 1 folga por unidade 2+ estrelas");
+  assert(copiesR4 > maxGhostCopiesForRound(4), "time legitimo de R4 passa do teto antigo sem a folga");
+  assert(copiesR4 <= maxGhostCopiesForTeam(teamR4, 4), "teto novo de R4 soma 1 por unidade 2+ estrelas");
+  assert(isGhostEligible(ghostCandidate(teamR4, 4), ghostCtx(4)), "snapshot legitimo de R4 passa no filtro de ghost");
+  const cappedR4 = capGhostTeam(teamR4, 4);
+  assert(
+    ghostCopies(cappedR4) === copiesR4 &&
+      cappedR4.map((u) => u.stars).sort().join(",") === teamR4.map((u) => u.stars).sort().join(","),
+    "capGhostTeam nao rebaixa o time legitimo de R4",
+  );
+  mGhost.startRound();
+  ghostRound(mGhost, ghostPlan[4].buy, ghostPlan[4].pick);
+  const teamR5 = [...mGhost.human.field];
+  const copiesR5 = ghostCopies(teamR5);
+  const freeR5 = ghostPortalFreeCopies(teamR5);
+  assert(freeR5 >= 1 && copiesR5 > maxGhostCopiesForRound(5), "time legitimo de R5 passa do teto antigo sem a folga");
+  assert(copiesR5 <= maxGhostCopiesForTeam(teamR5, 5), "teto novo de R5 soma 1 por unidade 2+ estrelas");
+  assert(isGhostEligible(ghostCandidate(teamR5, 5), ghostCtx(5)), "snapshot legitimo de R5 passa no filtro de ghost");
+
+  // Ghost aplicado à rodada persiste no save e sobrevive ao reload sem trocar.
+  const tGhost = new Tournament(3220, { nickname: "Save", avatar: "🦊", level: 1 }, starterDeck());
+  tGhost.startNextRound();
+  const gUnit = sanitizeTeam([{ unitId: tGhost.match.shopPool()[0].id, stars: 1 }]);
+  const ghostIn = {
+    owner: "jogadora",
+    nickname: "Jogadora",
+    avatar: "🦊",
+    level: 4,
+    round: tGhost.match.round,
+    rulesVersion: RULES_VERSION,
+    mmr: 1000,
+    team: gUnit,
+  };
+  assert(tGhost.applyGhost(ghostIn), "ghost valido entra no torneio");
+  const svGhost: any = JSON.parse(JSON.stringify(saveTournamentState(tGhost)));
+  assert(!!svGhost.ghost && svGhost.ghost.owner === "jogadora", "ghost aplicado vai para o save");
+  const rGhost = restoreTournamentState(svGhost)!;
+  assert(
+    !!rGhost && rGhost.humanGhost()?.owner === "jogadora" && rGhost.humanGhost()?.nickname === "Jogadora",
+    "reload reutiliza o ghost salvo da rodada",
+  );
+  assert(
+    rGhost.humanGhost()?.team.map((u) => `${u.unitId}:${u.stars}`).join(",") ===
+      tGhost.humanGhost()?.team.map((u) => `${u.unitId}:${u.stars}`).join(","),
+    "ghost salvo no reload mantem o mesmo time",
+  );
+  const rGhost2 = restoreTournamentState(JSON.parse(JSON.stringify(saveTournamentState(rGhost))))!;
+  assert(rGhost2.humanGhost()?.owner === "jogadora", "salvar de novo mantem o mesmo ghost (sem reroll)");
+  const oldGhostSave: any = JSON.parse(JSON.stringify(svGhost));
+  delete oldGhostSave.ghost;
+  const rOldGhost = restoreTournamentState(oldGhostSave);
+  assert(!!rOldGhost && rOldGhost.humanGhost() === null, "save antigo sem ghost restaura sem ghost");
+
+  // Resultado final: save fica preservado se o POST falhar; retry com o mesmo id e idempotente.
+  const tFin = new Tournament(3230, { nickname: "Retry", avatar: "🦊", level: 1 }, starterDeck());
+  tFin.startNextRound();
+  let finGuard = 0;
+  let saveBeforeFinal: any = null;
+  while (!tFin.finished && finGuard++ < 200) {
+    autoPlay(tFin.match);
+    const before = JSON.parse(JSON.stringify(saveTournamentState(tFin)));
+    const out = tFin.resolveHumanFight();
+    if (out.finished) {
+      saveBeforeFinal = before;
+      break;
+    }
+    tFin.startNextRound();
+  }
+  assert(tFin.finished && !!saveBeforeFinal, "torneio de teste do retry termina");
+  // POST falhou: o save continua valido e reaproveita o mesmo torneio (mesmo tournamentId).
+  const rFin = restoreTournamentState(saveBeforeFinal);
+  assert(!!rFin && `t${rFin.seed}` === `t${tFin.seed}`, "save preservado no retry reusa o mesmo torneio");
+  const accRes: {
+    xp: number;
+    level: number;
+    tournaments: number;
+    coins: number;
+    wins: number;
+    history: { at: number; placement: number; groupWins: number; groupDraws: number; qualified: boolean; livesWins: number; champion: boolean; xp: number; coins: number }[];
+    mmr?: number;
+    mmrApplied?: string[];
+    lastResultAt?: number;
+    lastSeenAt?: number;
+  } = { xp: 0, level: 1, tournaments: 0, coins: START_COINS, wins: 0, history: [], mmr: DEFAULT_MMR, mmrApplied: [] };
+  const resId = `t${tFin.seed}`;
+  const summaryFin = tFin.humanSummary();
+  const firstRes = applyResultOnce(accRes, resId, summaryFin, tFin.placement, 1_000_000);
+  assert(firstRes.applied && !firstRes.duplicate && !firstRes.cooldown, "retry grava o resultado uma vez");
+  const afterFirst = {
+    xp: accRes.xp,
+    coins: accRes.coins,
+    mmr: accRes.mmr,
+    tournaments: accRes.tournaments,
+    history: accRes.history.length,
+  };
+  const retryRes = applyResultOnce(accRes, resId, summaryFin, tFin.placement, 1_000_100);
+  assert(retryRes.duplicate && !retryRes.applied && !retryRes.cooldown, "retry com o mesmo tournamentId e idempotente");
+  assert(
+    accRes.xp === afterFirst.xp &&
+      accRes.coins === afterFirst.coins &&
+      accRes.mmr === afterFirst.mmr &&
+      accRes.tournaments === afterFirst.tournaments &&
+      accRes.history.length === afterFirst.history,
+    "retry nao aplica XP, moedas ou MMR de novo",
+  );
+}
+console.log("v1.3.12 ok: teto de ghost com Portal (R4/R5), ghost persistido no save, retry idempotente e Portal com 3 opcoes");

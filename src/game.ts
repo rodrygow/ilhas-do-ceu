@@ -484,7 +484,9 @@ export class Match {
     const pool = this.shopPool().filter((u) => u.cost <= level);
     const choices: string[] = [];
     for (let n = 0; n < 3; n++) {
-      const avail = pool.filter((u) => !choices.includes(u.id));
+      // Pool pequeno (ex.: 2 tipos): repete um tipo elegível para manter 3 opções.
+      let avail = pool.filter((u) => !choices.includes(u.id));
+      if (avail.length === 0) avail = pool;
       if (avail.length === 0) break;
       let roll = this.rand();
       let cost = weights.length;

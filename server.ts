@@ -14,6 +14,7 @@ import {
   DEFAULT_MMR,
   MAX_MMR_APPLIED,
   applyMmrOnce,
+  applyResultOnce,
   coinReward,
   levelForXp,
   normalizeMmr,
@@ -542,31 +543,18 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
   // Resultado do torneio: o servidor calcula XP, moedas e MMR a partir do resumo.
   if (path === "/api/account/result" && req.method === "POST") {
     const tournamentId = str(body.tournamentId).trim().slice(0, 64);
-    // Idempotente: o mesmo torneio nunca aplica MMR, XP ou moedas de novo.
-    if (tournamentId && Array.isArray(acc!.mmrApplied) && acc!.mmrApplied.includes(tournamentId)) {
-      return json({ account: publicAccount(acc!), result: (acc!.history ?? [])[0] ?? null, duplicate: true });
-    }
-    const now = Date.now();
-    if (acc!.lastResultAt && now - acc!.lastResultAt < RESULT_COOLDOWN_MS) {
-      return json({ error: "Aguarde alguns segundos antes de enviar outro resultado." }, 429);
-    }
     const rawSummary = body.summary && typeof body.summary === "object" ? (body.summary as Record<string, unknown>) : {};
     const summary = sanitizeSummaryBody(rawSummary);
-    const gained = xpReward(summary);
-    const coins = coinReward(summary);
-    acc!.xp += gained;
-    acc!.level = levelForXp(acc!.xp);
-    acc!.tournaments += 1;
-    acc!.coins += coins;
-    if (summary.champion) acc!.wins += 1;
-    const placement = summary.champion ? 1 : clampInt(body.placement, 2, 16);
-    applyMmrOnce(acc!, tournamentId, placement);
-    const entry: HistoryEntry = { at: now, placement, ...summary, xp: gained, coins };
-    acc!.history = [entry, ...(acc!.history ?? [])].slice(0, MAX_HISTORY);
-    acc!.lastResultAt = now;
-    acc!.lastSeenAt = now;
+    // Idempotente: o mesmo torneio (retry) nunca aplica MMR, XP ou moedas de novo.
+    const out = applyResultOnce(acc!, tournamentId, summary, Number(body.placement), Date.now());
+    if (out.duplicate) {
+      return json({ account: publicAccount(acc!), result: out.entry ?? (acc!.history ?? [])[0] ?? null, duplicate: true });
+    }
+    if (out.cooldown) {
+      return json({ error: "Aguarde alguns segundos antes de enviar outro resultado." }, 429);
+    }
     await persistAccount(all, key);
-    return json({ account: publicAccount(acc!), result: entry });
+    return json({ account: publicAccount(acc!), result: out.entry });
   }
 
   // Loja: compra e abre um booster de 6 cartas. Custa BOOSTER_COST moedas.

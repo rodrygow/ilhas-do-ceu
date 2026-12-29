@@ -86,6 +86,50 @@ export const MAX_HISTORY = 30;
 // Tempo mínimo entre dois resultados da mesma conta (evita farmar o servidor).
 export const RESULT_COOLDOWN_MS = 30_000;
 
+export interface ResultState extends MmrState {
+  xp: number;
+  level: number;
+  tournaments: number;
+  coins: number;
+  wins: number;
+  history: HistoryEntry[];
+  lastResultAt?: number;
+  lastSeenAt?: number;
+}
+
+// Grava o resultado de um torneio uma única vez por tournamentId.
+// Reenviar o mesmo torneio (retry) devolve duplicate sem aplicar XP, moedas ou MMR.
+export function applyResultOnce(
+  state: ResultState,
+  tournamentId: string,
+  summary: TournamentSummary,
+  placement: number,
+  now: number,
+): { applied: boolean; entry: HistoryEntry | null; duplicate: boolean; cooldown: boolean } {
+  const done = Array.isArray(state.mmrApplied) ? state.mmrApplied : [];
+  if (tournamentId && done.includes(tournamentId)) {
+    return { applied: false, entry: state.history?.[0] ?? null, duplicate: true, cooldown: false };
+  }
+  if (state.lastResultAt && now - state.lastResultAt < RESULT_COOLDOWN_MS) {
+    return { applied: false, entry: null, duplicate: false, cooldown: true };
+  }
+  const gained = xpReward(summary);
+  const coins = coinReward(summary);
+  state.xp += gained;
+  state.level = levelForXp(state.xp);
+  state.tournaments += 1;
+  state.coins += coins;
+  if (summary.champion) state.wins += 1;
+  const rawPlace = Math.floor(Number(placement));
+  const place = summary.champion ? 1 : Math.max(2, Math.min(16, Number.isFinite(rawPlace) ? rawPlace : 2));
+  applyMmrOnce(state, tournamentId, place);
+  const entry: HistoryEntry = { at: now, placement: place, ...summary, xp: gained, coins };
+  state.history = [entry, ...(state.history ?? [])].slice(0, MAX_HISTORY);
+  state.lastResultAt = now;
+  state.lastSeenAt = now;
+  return { applied: true, entry, duplicate: false, cooldown: false };
+}
+
 export const AVATARS = [
   "🦊",
   "🐺",

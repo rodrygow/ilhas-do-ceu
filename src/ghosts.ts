@@ -55,12 +55,30 @@ export function maxGhostCopiesForRound(round: number): number {
   return Math.floor(cumulativeGoldForRound(Math.max(1, round)) / SHOP_CARD_COST);
 }
 
+// Cada unidade ★★ ou ★★★ veio de uma fusão que gerou um Portal com 1 carta
+// grátis. Essa folga entra no teto de cópias do snapshot (v1.3.12+).
+export function ghostPortalFreeCopies(team: UnitInst[]): number {
+  let free = 0;
+  for (const u of team) {
+    if (u.unitId === "portal") continue;
+    if (u.stars >= 2) free++;
+  }
+  return free;
+}
+
+// Teto de cópias do time: ouro acumulado / 3 mais 1 por unidade ★★ ou ★★★.
+export function maxGhostCopiesForTeam(team: UnitInst[], round: number): number {
+  return maxGhostCopiesForRound(round) + ghostPortalFreeCopies(team);
+}
+
 // Limita um time salvo antigo ao teto da economia nova na rodada dele:
 // corta unidades extras, estrelas altas e itens cedo demais.
 export function capGhostTeam(team: UnitInst[], round: number): UnitInst[] {
   const maxUnits = maxGhostUnitsForRound(round);
-  const maxStars = maxGhostStarsForRound(round);
-  const keepItems = maxStars >= 3;
+  const baseStars = maxGhostStarsForRound(round);
+  // Time que já cabe no teto de cópias com a folga dos Portais não é rebaixado.
+  const maxStars = ghostCopies(team) <= maxGhostCopiesForTeam(team, round) ? 3 : baseStars;
+  const keepItems = baseStars >= 3;
   return [...team]
     .sort((a, b) => unitPower(b) - unitPower(a))
     .slice(0, maxUnits)
@@ -132,7 +150,7 @@ export function isGhostEligible(g: GhostCandidate, ctx: GhostDrawContext): boole
   if (!g.owner || g.owner === ctx.self) return false;
   if (g.round !== ctx.round) return false;
   if (g.rulesVersion !== RULES_VERSION) return false;
-  if (ghostCopies(g.team) > maxGhostCopiesForRound(g.round)) return false;
+  if (ghostCopies(g.team) > maxGhostCopiesForTeam(g.team, g.round)) return false;
   if (!isGhostTeamAllowed(g.team, ctx)) return false;
   return true;
 }

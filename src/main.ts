@@ -32,6 +32,7 @@ import {
   AVATARS,
   BOOSTER_COST,
   levelProgress,
+  normalizeMmr,
   validateNickname,
   validatePin,
   validateUsername,
@@ -343,6 +344,7 @@ function homeHtml(): string {
     ${brandHtml()}
     <div class="hstats">
       <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(a.mmr)}</b></span>
       <span class="pill pill-coin">🪙 <b>${a.coins}</b> moedas</span>
       <span class="pill pill-frag">💎 <b>${totalFragments(a)}</b> fragmentos</span>
     </div>
@@ -787,6 +789,10 @@ async function loadGhost(): Promise<void> {
     username: account.username,
     pin: sessionPin,
     round: t.match.round,
+    classes: t.match.rules.classes,
+    races: t.match.rules.races,
+    neutralId: t.match.rules.neutralId,
+    lastOpponent: t.lastOpponentId,
   });
   if (tour !== t) return;
   if (res.ok && res.data.team) t.applyGhost(res.data.team as unknown as GhostTeam);
@@ -819,6 +825,7 @@ async function saveResult(): Promise<void> {
   const res = await api("/api/account/result", {
     username: account.username,
     pin: sessionPin,
+    tournamentId: `t${tour.seed}`,
     summary: tour.humanSummary(),
     placement: tour.placement,
   });
@@ -851,6 +858,7 @@ function headerHtml(): string {
     ${brandHtml()}
     <div class="hstats">
       ${acc ? `<span class="pill pill-user">${acc.avatar} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
+      ${acc ? `<span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(acc.mmr)}</b></span>` : ""}
       ${phasePill}
       <span class="pill">Rodada <b>${match.round}</b></span>
       <span class="pill">Loja Nv <b>${match.shopLevel()}</b></span>
@@ -1579,6 +1587,7 @@ function collectionHtml(): string {
     ${brandHtml()}
     <div class="hstats">
                   <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(a.mmr)}</b></span>
       <span class="pill pill-coin">🪙 <b>${a.coins}</b> moedas</span>
       <span class="pill pill-frag">💎 <b>${totalFragments(a)}</b> fragmentos</span>
     </div>

@@ -30,9 +30,56 @@ export interface Account {
   fragments: Record<Rarity, number>; // fragmentos por raridade (versão futura: trocar por itens)
   history: HistoryEntry[]; // últimas partidas (mais recente primeiro)
   boostersOpened: number;
+  mmr?: number; // MMR do jogador (default 1000, mínimo 100)
+  mmrApplied?: string[]; // torneios que já aplicaram MMR (idempotência)
   createdAt: number;
   lastSeenAt?: number;
   lastResultAt?: number;
+}
+
+export const DEFAULT_MMR = 1000;
+export const MIN_MMR = 100;
+export const MAX_MMR_APPLIED = 20;
+
+// MMR válido: número inteiro, mínimo 100; ausente ou inválido vira 1000.
+export function normalizeMmr(v: unknown): number {
+  if (v === null || v === undefined || v === "") return DEFAULT_MMR;
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n)) return DEFAULT_MMR;
+  return Math.max(MIN_MMR, n);
+}
+
+// Variação de MMR pela colocação no torneio (1º ao 16º).
+export function mmrDeltaForPlacement(placement: number): number {
+  const p = Math.floor(Number(placement));
+  if (p === 1) return 40;
+  if (p >= 2 && p <= 4) return 20;
+  if (p >= 5 && p <= 8) return 5;
+  if (p >= 9 && p <= 12) return -10;
+  return -20;
+}
+
+export interface MmrState {
+  mmr?: number;
+  mmrApplied?: string[];
+}
+
+// Aplica o MMR uma vez por torneio. Repetir o mesmo id não muda o valor.
+export function applyMmrOnce(
+  state: MmrState,
+  tournamentId: string,
+  placement: number,
+): { applied: boolean; delta: number; mmr: number } {
+  const cur = normalizeMmr(state.mmr);
+  const done = Array.isArray(state.mmrApplied) ? state.mmrApplied : [];
+  if (tournamentId && done.includes(tournamentId)) {
+    return { applied: false, delta: 0, mmr: cur };
+  }
+  const delta = mmrDeltaForPlacement(placement);
+  const mmr = Math.max(MIN_MMR, cur + delta);
+  state.mmr = mmr;
+  if (tournamentId) state.mmrApplied = [tournamentId, ...done].slice(0, MAX_MMR_APPLIED);
+  return { applied: true, delta, mmr };
 }
 
 export const MAX_HISTORY = 30;

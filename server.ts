@@ -11,8 +11,12 @@ import {
   MAX_HISTORY,
   RESULT_COOLDOWN_MS,
   START_COINS,
+  DEFAULT_MMR,
+  MAX_MMR_APPLIED,
+  applyMmrOnce,
   coinReward,
   levelForXp,
+  normalizeMmr,
   validAvatar,
   validateNickname,
   validatePin,
@@ -22,7 +26,16 @@ import {
   type HistoryEntry,
   type TournamentSummary,
 } from "./src/account";
-import { MAX_GHOST_ROUND, TEAM_TTL_DAYS, TEAM_TTL_MS, capGhostTeam, sanitizeTeam } from "./src/ghosts";
+import {
+  MAX_GHOST_ROUND,
+  RULES_VERSION,
+  TEAM_TTL_DAYS,
+  TEAM_TTL_MS,
+  capGhostTeam,
+  pickGhostCandidate,
+  sanitizeTeam,
+  type GhostCandidate,
+} from "./src/ghosts";
 import { FRAGMENTS_PER_RARITY,
   FRAGMENT_CARD_COST,
   MAX_DECK_COPIES,
@@ -36,7 +49,7 @@ import { FRAGMENTS_PER_RARITY,
   validateDeck,
 } from "./src/collection";
 import { UNITS, UNIT_BY_ID } from "./src/catalog";
-import { RARITY_NAME, RARITY_ORDER } from "./src/core";
+import { CLASSES, RACES, RARITY_NAME, RARITY_ORDER } from "./src/core";
 import {
   dbEnabled,
   dbLoadAccounts,
@@ -97,6 +110,10 @@ function sanitizeSummary(acc: StoredAccount): StoredAccount {
     fragments: normalizeFragments(acc.fragments),
     history: oldHistory,
     boostersOpened: typeof acc.boostersOpened === "number" && acc.boostersOpened >= 0 ? Math.floor(acc.boostersOpened) : 0,
+    mmr: normalizeMmr(acc.mmr),
+    mmrApplied: Array.isArray(acc.mmrApplied)
+      ? acc.mmrApplied.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, MAX_MMR_APPLIED)
+      : [],
   };
 }
 
@@ -146,6 +163,8 @@ function sanitizeGhost(raw: unknown): StoredGhost | null {
     avatar: validAvatar(str(o.avatar)) ? str(o.avatar) : AVATARS[0],
     level: clampInt(o.level, 1, 99),
     round: clampInt(o.round, 1, MAX_GHOST_ROUND),
+    rulesVersion: typeof o.rulesVersion === "string" ? o.rulesVersion.slice(0, 16) : undefined,
+    mmr: normalizeMmr(o.mmr),
     team,
     at,
   };
@@ -198,6 +217,7 @@ function publicAccount(a: StoredAccount): Account {
     fragments: a.fragments,
     history: a.history ?? [],
     boostersOpened: a.boostersOpened ?? 0,
+    mmr: normalizeMmr(a.mmr),
     createdAt: a.createdAt,
   };
 }
@@ -468,6 +488,8 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       fragments: emptyFragments(),
       history: [],
       boostersOpened: 0,
+      mmr: DEFAULT_MMR,
+      mmrApplied: [],
       createdAt: now,
       lastSeenAt: now,
       pinHash: await Bun.password.hash(pin),
@@ -517,8 +539,13 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     return json(publicAccount(acc!));
   }
 
-  // Resultado do torneio: o servidor calcula XP e moedas a partir do resumo.
+  // Resultado do torneio: o servidor calcula XP, moedas e MMR a partir do resumo.
   if (path === "/api/account/result" && req.method === "POST") {
+    const tournamentId = str(body.tournamentId).trim().slice(0, 64);
+    // Idempotente: o mesmo torneio nunca aplica MMR, XP ou moedas de novo.
+    if (tournamentId && Array.isArray(acc!.mmrApplied) && acc!.mmrApplied.includes(tournamentId)) {
+      return json({ account: publicAccount(acc!), result: (acc!.history ?? [])[0] ?? null, duplicate: true });
+    }
     const now = Date.now();
     if (acc!.lastResultAt && now - acc!.lastResultAt < RESULT_COOLDOWN_MS) {
       return json({ error: "Aguarde alguns segundos antes de enviar outro resultado." }, 429);
@@ -533,6 +560,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     acc!.coins += coins;
     if (summary.champion) acc!.wins += 1;
     const placement = summary.champion ? 1 : clampInt(body.placement, 2, 16);
+    applyMmrOnce(acc!, tournamentId, placement);
     const entry: HistoryEntry = { at: now, placement, ...summary, xp: gained, coins };
     acc!.history = [entry, ...(acc!.history ?? [])].slice(0, MAX_HISTORY);
     acc!.lastResultAt = now;
@@ -648,6 +676,8 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       avatar: acc!.avatar,
       level: acc!.level,
       round,
+      rulesVersion: RULES_VERSION,
+      mmr: normalizeMmr(acc!.mmr),
       team,
       at: Date.now(),
     };
@@ -669,22 +699,48 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
   if (path === "/api/teams/opponent" && req.method === "POST") {
     const round = clampInt(body.round, 1, MAX_GHOST_ROUND);
     const ghosts = await loadTeams();
-    let pool: StoredGhost[] = [];
+    const classes = Array.isArray(body.classes)
+      ? body.classes.filter((x): x is string => typeof x === "string" && CLASSES.some((c) => c.id === x))
+      : [];
+    const races = Array.isArray(body.races)
+      ? body.races.filter((x): x is string => typeof x === "string" && RACES.some((r) => r.id === x))
+      : [];
+    if (classes.length === 0) classes.push(...CLASSES.map((c) => c.id));
+    if (races.length === 0) races.push(...RACES.map((r) => r.id));
+    const neutralId = str(body.neutralId) || undefined;
+    const lastOpponent = str(body.lastOpponent).slice(0, 64) || null;
+    const accMmr = normalizeMmr(acc!.mmr);
+    let picked: GhostCandidate | null = null;
+    // Tenta a mesma rodada; se não houver ghost válido, procura nas anteriores (-1, -2).
     for (const d of [0, -1, -2]) {
       const r = round + d;
       if (r < 1) continue;
-      pool = (ghosts[String(r)] ?? []).filter((g) => g.owner !== key);
-      if (pool.length > 0) break;
+      const pool = (ghosts[String(r)] ?? []) as GhostCandidate[];
+      picked = pickGhostCandidate(pool, {
+        round: r,
+        self: key,
+        mmr: accMmr,
+        classes: classes as (typeof CLASSES)[number]["id"][],
+        races: races as (typeof RACES)[number]["id"][],
+        neutralId,
+        lastOpponent,
+      });
+      if (picked) break;
     }
-    if (pool.length === 0) return json({ team: null });
-    const g = pool[crypto.getRandomValues(new Uint32Array(1))[0] % pool.length];
-    // Rodadas 1 a 3: o time do jogador entra só com 1★ e sem itens,
-    // para ficar no mesmo nível da loja de quem está começando.
-    const team = round <= 3
-      ? g.team.map((u) => ({ uid: u.uid, unitId: u.unitId, stars: 1 as const, items: [] }))
-      : g.team;
+    // Sem ghost válido: o cliente segue com o robô da rodada (botTeamFor).
+    if (!picked) return json({ team: null });
+    const g = picked;
     return json({
-      team: { nickname: g.nickname, avatar: g.avatar, level: g.level, round, team },
+      team: {
+        owner: g.owner,
+        nickname: g.nickname,
+        avatar: g.avatar,
+        level: g.level,
+        round: g.round,
+        rulesVersion: g.rulesVersion,
+        mmr: normalizeMmr(g.mmr),
+        team: g.team,
+      },
     });
   }
 

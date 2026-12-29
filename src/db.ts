@@ -23,6 +23,8 @@ export interface StoredGhost {
   avatar: string;
   level: number;
   round: number;
+  rulesVersion?: string; // flag da economia (v1.3.9)
+  mmr?: number; // MMR do dono no snapshot
   team: UnitInst[];
   at: number;
 }

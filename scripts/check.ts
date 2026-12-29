@@ -24,7 +24,7 @@ import {
   type RaceId,
   type UnitInst,
 } from "../src/core";
-import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
+import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
 import {
   GROUP_ROUNDS,
   GROUP_SIZE,
@@ -39,8 +39,13 @@ import {
 import {
   BOOSTER_COST,
   START_COINS,
+  DEFAULT_MMR,
+  MIN_MMR,
+  applyMmrOnce,
   coinReward,
   levelForXp,
+  mmrDeltaForPlacement,
+  normalizeMmr,
   levelProgress,
   validAvatar,
   validateNickname,
@@ -49,7 +54,20 @@ import {
   xpForLevel,
   xpReward,
 } from "../src/account";
-import { capGhostTeam, maxGhostStarsForRound, maxGhostUnitsForRound, sanitizeTeam } from "../src/ghosts";
+import {
+  RULES_VERSION,
+  capGhostTeam,
+  ghostCopies,
+  isGhostEligible,
+  isGhostTeamAllowed,
+  maxGhostCopiesForRound,
+  maxGhostStarsForRound,
+  maxGhostUnitsForRound,
+  pickGhostCandidate,
+  sanitizeTeam,
+  type GhostCandidate,
+  type GhostDrawContext,
+} from "../src/ghosts";
 import {
   BOOSTER_SIZE,
   DECK_SIZE,
@@ -1844,3 +1862,137 @@ console.log("v1.3.8 ok: cura no maior HP faltando, palavras-chave e artes sem ID
   }
 }
 console.log("v1.3.9 ok: ouro 3->10, carta a 3, upgrade manual com desconto, congelar no save e botoes");
+
+// 17) v1.3.10: ghosts justos (schema, teto de copias, regras, fallback) e MMR basico
+{
+  // Assercao direta do teto de ouro dos robos na rodada 10.
+  assert(BOT_GOLD_CAP === 9 && BOT_GOLD_CAP_FROM_ROUND === 10, "BOT_GOLD_CAP = 9 a partir da rodada 10");
+  const capEcon = { level: 3, discount: 1 };
+  let capUid = 1;
+  const capTeam = botTeamFor(10, undefined, [], () => 0, () => capUid++, undefined, starterDeck(), capEcon);
+  assert(
+    capTeam.reduce((n, u) => n + 3 ** (u.stars - 1), 0) === 3 && capEcon.level === 3,
+    "botTeamFor(10) usa o teto BOT_GOLD_CAP = 9 (3 cartas, sem upgrade)",
+  );
+
+  // Teto de copias viavel: soma ★=1, ★★=3, ★★★=9; ouro acumulado / 3, sem corte de bot.
+  assert(RULES_VERSION === "1.3.9", "rulesVersion e a flag da economia v1.3.9");
+  assert(maxGhostCopiesForRound(3) === 4 && maxGhostCopiesForRound(4) === 6 && maxGhostCopiesForRound(5) === 8, "teto de copias: R3 4, R4 6, R5 8");
+  assert(goldForRound(10) === 10 && maxGhostCopiesForRound(10) === Math.floor((3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 10 + 10) / 3), "teto de copias usa ouro sem corte de bot");
+
+  const drawRules = makeRules(1717);
+  const allowedId = unitsForRules(drawRules)[0].id;
+  const disallowed = UNITS.find((u) => !u.hero && u.cls !== null && u.race !== null && !isAvailable(u, drawRules));
+  assert(!!disallowed, "existe carta fora das regras da partida");
+  const ctx: GhostDrawContext = {
+    round: 4,
+    self: "eu",
+    mmr: 1000,
+    classes: drawRules.classes,
+    races: drawRules.races,
+    neutralId: drawRules.neutralId,
+    lastOpponent: null,
+  };
+  const mk = (owner: string, round: number, team: UnitInst[], extra: Partial<GhostCandidate> = {}): GhostCandidate => ({
+    owner,
+    nickname: owner,
+    avatar: "🦊",
+    level: 5,
+    round,
+    rulesVersion: RULES_VERSION,
+    mmr: 1000,
+    team,
+    ...extra,
+  });
+  const unit = (id: string, stars: 1 | 2 | 3 = 1): UnitInst => ({ uid: 1, unitId: id, stars });
+
+  // Teto de copias: R4 com mais de 6 copias e descartado; 6 copias passa.
+  const overR4 = mk("a", 4, [unit(allowedId, 2), unit(allowedId), unit(allowedId), unit(allowedId), unit(allowedId)]);
+  assert(ghostCopies(overR4.team) === 7 && !isGhostEligible(overR4, ctx), "R4 com mais de 6 copias e descartado");
+  const okR4 = mk("a", 4, [unit(allowedId, 2), unit(allowedId), unit(allowedId), unit(allowedId)]);
+  assert(ghostCopies(okR4.team) === 6 && isGhostEligible(okR4, ctx), "R4 com 6 copias e aceito");
+  const portalTeam = [unit(allowedId), { uid: 2, unitId: "portal", stars: 1 as const }];
+  assert(ghostCopies(portalTeam) === 1, "Portal nao conta como copia");
+
+  // Snapshot invalido: economia incompativel, sem rulesVersion, vazio, de si mesmo.
+  assert(!isGhostEligible(mk("a", 4, [unit(allowedId)], { rulesVersion: "1.3.8" }), ctx), "snapshot de economia antiga e descartado");
+  const legacyGhost: GhostCandidate = mk("a", 4, [unit(allowedId)]);
+  delete legacyGhost.rulesVersion;
+  assert(!isGhostEligible(legacyGhost, ctx), "snapshot legado sem rulesVersion e descartado");
+  assert(!isGhostEligible(mk("a", 4, []), ctx), "snapshot vazio e descartado");
+  assert(!isGhostEligible(mk("eu", 4, [unit(allowedId)]), ctx), "snapshot do proprio jogador e descartado");
+  assert(!isGhostEligible(mk("a", 3, [unit(allowedId)]), ctx), "snapshot de outra rodada e descartado");
+
+  // Classe ou raca fora das regras sorteadas e descartado.
+  const badTeam = mk("a", 4, [unit(disallowed!.id)]);
+  assert(!isGhostTeamAllowed(badTeam.team, ctx) && !isGhostEligible(badTeam, ctx), "classe ou raca fora das regras e descartado");
+
+  // Fallback para robo: sem ghost valido devolve null.
+  assert(pickGhostCandidate([], ctx) === null, "sem ghost valido cai no robo (fallback)");
+  assert(pickGhostCandidate([overR4, badTeam, legacyGhost], ctx) === null, "so com snapshots invalidos cai no robo (fallback)");
+
+  // Nao-repeticao: evita o ultimo oponente se houver outro candidato valido.
+  const pool2 = [mk("a", 4, [unit(allowedId)]), mk("b", 4, [unit(allowedId)])];
+  const repeatCtx: GhostDrawContext = { ...ctx, lastOpponent: "a" };
+  let sawB = true;
+  for (let i = 0; i < 20; i++) {
+    const chosen = pickGhostCandidate(pool2, repeatCtx, () => i / 20);
+    if (!chosen || chosen.owner !== "b") sawB = false;
+  }
+  assert(sawB, "com 2 candidatos nao repete o ultimo oponente");
+  const onlyLast = pickGhostCandidate([pool2[0]], repeatCtx, () => 0.5);
+  assert(onlyLast !== null && onlyLast.owner === "a", "com 1 candidato pode repetir o oponente");
+
+  // MMR: default 1000 em conta/snapshot legado, minimo 100.
+  assert(DEFAULT_MMR === 1000 && MIN_MMR === 100, "MMR padrao 1000 e minimo 100");
+  assert(normalizeMmr(undefined) === 1000 && normalizeMmr(null) === 1000 && normalizeMmr("x") === 1000, "conta ou snapshot legado sem MMR vira 1000");
+  assert(normalizeMmr(50) === 100 && normalizeMmr(-5) === 100 && normalizeMmr(1234.9) === 1234, "MMR tem minimo 100 e vira inteiro");
+
+  // Selecao por faixa de MMR +-200; amplia a janela se faltar candidato.
+  const nearPool = [mk("a", 4, [unit(allowedId)], { mmr: 1000 }), mk("b", 4, [unit(allowedId)], { mmr: 1500 })];
+  const nearCtx: GhostDrawContext = { ...ctx, mmr: 900 };
+  let nearA = true;
+  for (let i = 0; i < 20; i++) {
+    const chosen = pickGhostCandidate(nearPool, nearCtx, () => i / 20);
+    if (!chosen || chosen.owner !== "a") nearA = false;
+  }
+  assert(nearA, "prioriza ghost na faixa de +-200 de MMR");
+  const farCtx: GhostDrawContext = { ...ctx, mmr: 5000 };
+  const expanded = pickGhostCandidate(nearPool, farCtx, () => 0.5);
+  assert(expanded !== null && (expanded.owner === "a" || expanded.owner === "b"), "amplia a janela de MMR se faltar candidato");
+
+  // Delta de MMR por colocacao.
+  assert(mmrDeltaForPlacement(1) === 40, "1o lugar: +40 de MMR");
+  assert(mmrDeltaForPlacement(2) === 20 && mmrDeltaForPlacement(4) === 20, "2o ao 4o: +20 de MMR");
+  assert(mmrDeltaForPlacement(5) === 5 && mmrDeltaForPlacement(8) === 5, "5o ao 8o: +5 de MMR");
+  assert(mmrDeltaForPlacement(9) === -10 && mmrDeltaForPlacement(12) === -10, "9o ao 12o: -10 de MMR");
+  assert(mmrDeltaForPlacement(13) === -20 && mmrDeltaForPlacement(16) === -20, "13o ao 16o: -20 de MMR");
+
+  // Idempotencia: o mesmo torneio aplica o MMR uma vez so; minimo 100.
+  const mmAcc: { mmr?: number; mmrApplied?: string[] } = { mmr: 1000 };
+  const first = applyMmrOnce(mmAcc, "t-1", 1);
+  assert(first.applied && first.delta === 40 && mmAcc.mmr === 1040, "fim do torneio atualiza o MMR (+40 no 1o)");
+  const again = applyMmrOnce(mmAcc, "t-1", 1);
+  assert(!again.applied && again.delta === 0 && mmAcc.mmr === 1040 && (mmAcc.mmrApplied ?? []).length === 1, "reload ou retry nao aplica o MMR de novo");
+  const next = applyMmrOnce(mmAcc, "t-2", 16);
+  assert(next.applied && mmAcc.mmr === 1020, "outro torneio aplica o delta da colocacao");
+  const floorAcc: { mmr?: number; mmrApplied?: string[] } = { mmr: 100 };
+  applyMmrOnce(floorAcc, "t-3", 16);
+  assert(floorAcc.mmr === 100, "MMR nunca fica abaixo de 100");
+
+  // Ultimo oponente persiste no save e sobrevive a reload; save antigo fica null.
+  const tl = new Tournament(1718, { nickname: "Teste", avatar: "🦊", level: 1 }, starterDeck());
+  tl.startNextRound();
+  assert(tl.lastOpponentId === null, "torneio novo comeca sem ultimo oponente");
+  assert(tl.applyGhost({ owner: "jogadora", nickname: "Jogadora", avatar: "🦊", level: 3, round: 1, rulesVersion: RULES_VERSION, mmr: 1000, team: [unit(allowedId)] }), "ghost valido entra no adversario");
+  assert(tl.lastOpponentId === "jogadora", "torneio guarda o identificador do ultimo oponente");
+  const sl = saveTournamentState(tl);
+  assert(sl.lastOpponent === "jogadora", "ultimo oponente vai para o save");
+  const rl = restoreTournamentState(JSON.parse(JSON.stringify(sl)));
+  assert(!!rl && rl.lastOpponentId === "jogadora", "ultimo oponente sobrevive ao reload");
+  const oldSave: any = JSON.parse(JSON.stringify(sl));
+  delete oldSave.lastOpponent;
+  const rold2 = restoreTournamentState(oldSave);
+  assert(!!rold2 && rold2.lastOpponentId === null, "save antigo sem ultimo oponente restaura com null");
+}
+console.log("v1.3.10 ok: ghosts justos (schema, teto de copias, regras, fallback), nao-repeticao e MMR basico");

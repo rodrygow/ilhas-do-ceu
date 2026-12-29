@@ -1793,6 +1793,16 @@ function botTeamFor(round, fav, base, rand, nextUid, rules, deck, econ) {
 }
 
 // src/account.ts
+var DEFAULT_MMR = 1000;
+var MIN_MMR = 100;
+function normalizeMmr(v) {
+  if (v === null || v === undefined || v === "")
+    return DEFAULT_MMR;
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n))
+    return DEFAULT_MMR;
+  return Math.max(MIN_MMR, n);
+}
 var AVATARS = [
   "\uD83E\uDD8A",
   "\uD83D\uDC3A",
@@ -2001,6 +2011,7 @@ class Tournament {
   nextUid = 1;
   resolved = null;
   lastResult = null;
+  lastOpponentId = null;
   constructor(seed, profile, deck = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
@@ -2083,18 +2094,23 @@ class Tournament {
     const opp = this.humanOpponent();
     if (!opp)
       return false;
-    if (ghost.round !== this.match.round)
+    const savedRound = Math.floor(Number(ghost.round) || 0);
+    if (savedRound < 1 || savedRound > this.match.round)
       return false;
-    const team = capGhostTeam(ghost.team, ghost.round);
+    const team = capGhostTeam(ghost.team, savedRound);
     if (team.length === 0)
       return false;
     opp.ghost = {
+      owner: typeof ghost.owner === "string" && ghost.owner ? ghost.owner.slice(0, 64) : undefined,
       nickname: String(ghost.nickname ?? "Jogador").slice(0, 16) || "Jogador",
       avatar: typeof ghost.avatar === "string" && ghost.avatar ? ghost.avatar : "\uD83E\uDD8A",
       level: Math.max(1, Math.min(99, Math.floor(Number(ghost.level) || 1))),
       round: this.match.round,
+      rulesVersion: typeof ghost.rulesVersion === "string" ? ghost.rulesVersion : undefined,
+      mmr: typeof ghost.mmr === "number" ? ghost.mmr : undefined,
       team
     };
+    this.lastOpponentId = opp.ghost.owner ?? null;
     return true;
   }
   humanGhost() {
@@ -2410,7 +2426,8 @@ function saveTournamentState(t) {
     humanChampion: t.humanChampion,
     humanGroupPos: t.humanGroupPos,
     nextUid: t.nextUid,
-    resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null
+    resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
+    lastOpponent: t.lastOpponentId
   };
 }
 function isObj(v) {
@@ -2592,6 +2609,7 @@ function restoreTournamentState(raw) {
   t.humanChampion = raw.humanChampion === true;
   t.humanGroupPos = intIn(raw.humanGroupPos, 0, GROUP_SIZE) ?? 0;
   t.nextUid = intIn(raw.nextUid, 1, 1e9) ?? 1;
+  t.lastOpponentId = typeof raw.lastOpponent === "string" && raw.lastOpponent ? raw.lastOpponent.slice(0, 64) : null;
   if (raw.resolved !== undefined && raw.resolved !== null) {
     const rv = raw.resolved;
     if (!isObj(rv))
@@ -2699,7 +2717,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.9";
+var APP_VERSION = "1.3.10";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -2933,6 +2951,7 @@ function homeHtml() {
     ${brandHtml()}
     <div class="hstats">
       <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(a.mmr)}</b></span>
       <span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span>
       <span class="pill pill-frag">\uD83D\uDC8E <b>${totalFragments(a)}</b> fragmentos</span>
     </div>
@@ -3353,7 +3372,11 @@ async function loadGhost() {
   const res = await api("/api/teams/opponent", {
     username: account.username,
     pin: sessionPin,
-    round: t.match.round
+    round: t.match.round,
+    classes: t.match.rules.classes,
+    races: t.match.rules.races,
+    neutralId: t.match.rules.neutralId,
+    lastOpponent: t.lastOpponentId
   });
   if (tour !== t)
     return;
@@ -3389,6 +3412,7 @@ async function saveResult() {
   const res = await api("/api/account/result", {
     username: account.username,
     pin: sessionPin,
+    tournamentId: `t${tour.seed}`,
     summary: tour.humanSummary(),
     placement: tour.placement
   });
@@ -3419,6 +3443,7 @@ function headerHtml() {
     ${brandHtml()}
     <div class="hstats">
       ${acc ? `<span class="pill pill-user">${acc.avatar} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
+      ${acc ? `<span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(acc.mmr)}</b></span>` : ""}
       ${phasePill}
       <span class="pill">Rodada <b>${match.round}</b></span>
       <span class="pill">Loja Nv <b>${match.shopLevel()}</b></span>
@@ -4049,6 +4074,7 @@ function collectionHtml() {
     ${brandHtml()}
     <div class="hstats">
                   <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(a.mmr)}</b></span>
       <span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span>
       <span class="pill pill-frag">\uD83D\uDC8E <b>${totalFragments(a)}</b> fragmentos</span>
     </div>

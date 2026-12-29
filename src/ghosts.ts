@@ -2,8 +2,9 @@
 // do campo fica salvo no servidor e pode ser enfrentado por outros jogadores.
 
 import { UNIT_BY_ID } from "./catalog";
-import { ITEM_BY_ID, type ItemId, type UnitInst } from "./core";
+import { ITEM_BY_ID, type ClassId, type ItemId, type RaceId, type UnitInst } from "./core";
 import { SHOP_CARD_COST, goldForRound, unitPower } from "./game";
+import { normalizeMmr } from "./account";
 
 export const MAX_GHOST_UNITS = 6;
 // Times salvos expiram em 7 dias para o arquivo não crescer sem limite.
@@ -11,6 +12,10 @@ export const TEAM_TTL_DAYS = 7;
 export const TEAM_TTL_MS = TEAM_TTL_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_GHOST_ITEMS = 4;
 export const MAX_GHOST_ROUND = 40;
+// Flag da economia v1.3.9: snapshots de outra versão não entram na partida.
+export const RULES_VERSION = "1.3.9";
+// Faixa de MMR preferida para escolher o ghost; amplia se faltar candidato.
+export const MMR_WINDOW = 200;
 
 // Teto da economia nova para times assíncronos salvos: soma o ouro de cada
 // rodada (3 a 10) e converte em compras de 🪙3, sem contar upgrades.
@@ -33,6 +38,23 @@ export function maxGhostStarsForRound(round: number): 1 | 2 | 3 {
   return 1;
 }
 
+// Teto de cópias viável: ★=1, ★★=3, ★★★=9. A soma não pode passar do ouro
+// acumulado até a rodada dividido por 3 (R3: 4, R4: 6, R5: 8...).
+export const GHOST_STAR_COPIES: Record<number, number> = { 1: 1, 2: 3, 3: 9 };
+
+export function ghostCopies(team: UnitInst[]): number {
+  let total = 0;
+  for (const u of team) {
+    if (u.unitId === "portal") continue; // Portal na mão não conta como cópia
+    total += GHOST_STAR_COPIES[u.stars] ?? 1;
+  }
+  return total;
+}
+
+export function maxGhostCopiesForRound(round: number): number {
+  return Math.floor(cumulativeGoldForRound(Math.max(1, round)) / SHOP_CARD_COST);
+}
+
 // Limita um time salvo antigo ao teto da economia nova na rodada dele:
 // corta unidades extras, estrelas altas e itens cedo demais.
 export function capGhostTeam(team: UnitInst[], round: number): UnitInst[] {
@@ -51,11 +73,93 @@ export function capGhostTeam(team: UnitInst[], round: number): UnitInst[] {
 }
 
 export interface GhostTeam {
+  owner?: string; // identificador do dono (usuário) para evitar repetição
   nickname: string;
   avatar: string;
   level: number;
   round: number; // rodada em que o time foi salvo
+  rulesVersion?: string; // flag da economia (v1.3.9)
+  mmr?: number; // MMR do dono no snapshot
   team: UnitInst[];
+}
+
+export interface GhostDrawRules {
+  classes: ClassId[];
+  races: RaceId[];
+  neutralId?: string;
+}
+
+export interface GhostDrawContext extends GhostDrawRules {
+  round: number; // rodada em que o ghost vai lutar
+  self: string; // usuário do jogador (não enfrenta a si mesmo)
+  mmr: number; // MMR do jogador
+  lastOpponent?: string | null; // dono do último oponente (evita repetir)
+}
+
+export interface GhostCandidate {
+  owner: string;
+  nickname: string;
+  avatar: string;
+  level: number;
+  round: number;
+  rulesVersion?: string;
+  mmr?: number;
+  team: UnitInst[];
+  at?: number;
+}
+
+// Unidade do ghost precisa caber nas regras sorteadas da partida.
+// Heróis são neutros e entram sempre; neutros comuns seguem a carta neutra da partida.
+export function isGhostTeamAllowed(team: UnitInst[], rules: GhostDrawRules): boolean {
+  for (const u of team) {
+    if (u.unitId === "portal") continue;
+    const def = UNIT_BY_ID[u.unitId];
+    if (!def) return false;
+    if (def.hero) continue;
+    if (def.cls === null || def.race === null) {
+      if (rules.neutralId && def.id !== rules.neutralId) return false;
+    } else if (!rules.classes.includes(def.cls) || !rules.races.includes(def.race)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Um snapshot só é elegível se for da mesma economia, da mesma rodada,
+// de outro jogador, caber nas regras da partida e respeitar o teto de cópias.
+export function isGhostEligible(g: GhostCandidate, ctx: GhostDrawContext): boolean {
+  if (!g || !Array.isArray(g.team) || g.team.length === 0) return false;
+  if (!g.owner || g.owner === ctx.self) return false;
+  if (g.round !== ctx.round) return false;
+  if (g.rulesVersion !== RULES_VERSION) return false;
+  if (ghostCopies(g.team) > maxGhostCopiesForRound(g.round)) return false;
+  if (!isGhostTeamAllowed(g.team, ctx)) return false;
+  return true;
+}
+
+function pickRandom<T>(list: T[], rand: () => number): T {
+  const i = Math.min(list.length - 1, Math.max(0, Math.floor(rand() * list.length)));
+  return list[i];
+}
+
+// Escolhe um ghost válido: descarta inválidos, evita repetir o último oponente
+// quando há outro candidato, prioriza faixa ±200 de MMR e amplia se faltar.
+// Devolve null se não houver ghost válido (o jogo usa o robô da rodada).
+export function pickGhostCandidate(
+  pool: GhostCandidate[],
+  ctx: GhostDrawContext,
+  rand: () => number = Math.random,
+): GhostCandidate | null {
+  let list = (Array.isArray(pool) ? pool : []).filter((g) => isGhostEligible(g, ctx));
+  if (list.length === 0) return null;
+  if (ctx.lastOpponent) {
+    const other = list.filter((g) => g.owner !== ctx.lastOpponent);
+    if (other.length > 0) list = other;
+  }
+  const target = normalizeMmr(ctx.mmr);
+  const near = list.filter((g) => Math.abs(normalizeMmr(g.mmr) - target) <= MMR_WINDOW);
+  if (near.length > 0) list = near;
+  return pickRandom(list, rand);
 }
 
 // Limpa um time vindo do cliente: só cartas e itens que existem, até 6 unidades.

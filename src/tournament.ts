@@ -157,6 +157,7 @@ export class Tournament {
   nextUid = 1;
   resolved: ResolvedRound | null = null; // resultado gravado da rodada atual
   lastResult: BattleResult | null = null; // resultado da luta em memória (não vai para o save)
+  lastOpponentId: string | null = null; // dono do último ghost enfrentado (evita repetição)
 
   constructor(seed: number, profile: Profile, deck: string[] | null = null) {
     this.seed = seed >>> 0;
@@ -259,17 +260,22 @@ export class Tournament {
     if (!ghost || !Array.isArray(ghost.team) || ghost.team.length === 0) return false;
     const opp = this.humanOpponent();
     if (!opp) return false;
-    if (ghost.round !== this.match.round) return false;
-    // Time de versão antiga pode ser forte demais: limita ao teto da economia nova.
-    const team = capGhostTeam(ghost.team, ghost.round);
+    const savedRound = Math.floor(Number(ghost.round) || 0);
+    if (savedRound < 1 || savedRound > this.match.round) return false;
+    // Time de versão antiga pode ser forte demais: limita ao teto da rodada em que foi salvo.
+    const team = capGhostTeam(ghost.team, savedRound);
     if (team.length === 0) return false;
     opp.ghost = {
+      owner: typeof ghost.owner === "string" && ghost.owner ? ghost.owner.slice(0, 64) : undefined,
       nickname: String(ghost.nickname ?? "Jogador").slice(0, 16) || "Jogador",
       avatar: typeof ghost.avatar === "string" && ghost.avatar ? ghost.avatar : "🦊",
       level: Math.max(1, Math.min(99, Math.floor(Number(ghost.level) || 1))),
       round: this.match.round,
+      rulesVersion: typeof ghost.rulesVersion === "string" ? ghost.rulesVersion : undefined,
+      mmr: typeof ghost.mmr === "number" ? ghost.mmr : undefined,
       team,
     };
+    this.lastOpponentId = opp.ghost.owner ?? null;
     return true;
   }
 
@@ -604,6 +610,7 @@ export interface SavedTournamentState {
   humanGroupPos: number;
   nextUid: number;
   resolved?: ResolvedRound | null; // resultado gravado da rodada atual (opcional: save antigo não tem)
+  lastOpponent?: string | null; // dono do último ghost enfrentado (v1.3.10+)
 }
 
 function copyUnits(list: UnitInst[]): UnitInst[] {
@@ -672,6 +679,7 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
     humanGroupPos: t.humanGroupPos,
     nextUid: t.nextUid,
     resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
+    lastOpponent: t.lastOpponentId,
   };
 }
 
@@ -844,6 +852,7 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.humanChampion = raw.humanChampion === true;
   t.humanGroupPos = intIn(raw.humanGroupPos, 0, GROUP_SIZE) ?? 0;
   t.nextUid = intIn(raw.nextUid, 1, 1e9) ?? 1;
+  t.lastOpponentId = typeof raw.lastOpponent === "string" && raw.lastOpponent ? raw.lastOpponent.slice(0, 64) : null;
   // resultado já gravado da rodada atual (save antigo não tem: segue como rodada não resolvida)
   if (raw.resolved !== undefined && raw.resolved !== null) {
     const rv = raw.resolved;

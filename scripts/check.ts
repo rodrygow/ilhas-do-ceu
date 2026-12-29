@@ -26,6 +26,7 @@ import {
   type RaceId,
   type UnitInst,
 } from "../src/core";
+import { AVATAR_ART_IDS, AVATAR_ART_PREFIX, NAV_ICONS, UNIT_ART, avatarArtFile, avatarArtValue } from "../src/art";
 import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_DISCARD_GOLD, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
 import {
   GROUP_ROUNDS,
@@ -2655,3 +2656,51 @@ console.log("v1.3.13 ok: reload no meio da preparacao com ghost mantem torneio, 
   assert(pSombra.count === 4 && pSombra.tier === 1 && pElfo.count === 4 && pElfo.tier === 1, "painel limita contagem a 4/4 e mantem tier 4");
 }
 console.log("v1.3.14 ok: sinergia visivel e rebalanceada (racas 4, defesa, log dos dois lados, painel 4/4 e deltas)");
+
+// 22) v1.3.15: manifesto de artes, icones e avatares confere com os arquivos
+{
+  const imgFiles = (dir: string) => readdirSync(dir).filter((f) => /\.(png|jpg|jpeg|webp)$/i.test(f));
+  // Unidades: toda unidade do manifesto existe no catalogo e o arquivo existe.
+  for (const [id, file] of Object.entries(UNIT_ART)) {
+    assert(!!UNIT_BY_ID[id], `manifesto: unidade ${id} existe no catalogo`);
+    assert(existsSync(`public/assets/units/${file}`), `manifesto: arquivo ${file} existe`);
+  }
+  const unitImgs = imgFiles("public/assets/units");
+  assert(
+    unitImgs.every((f) => Object.values(UNIT_ART).includes(f)),
+    "manifesto: toda imagem em assets/units esta listada",
+  );
+  assert(Object.values(UNIT_ART).every((f) => unitImgs.includes(f)), "manifesto: toda unidade listada tem arquivo");
+  assert(UNIT_ART["escudeiro"] && UNIT_ART["musgo"] && UNIT_ART["curandeira"] && UNIT_ART["urso"] && UNIT_ART["ursozinho"], "artes novas no manifesto");
+  const bufEsc = readFileSync("public/assets/units/escudeiro.jpg");
+  const bufMus = readFileSync("public/assets/units/musgo.jpg");
+  const bufCur = readFileSync("public/assets/units/curandeira.jpg");
+  for (const [nome, buf] of [["escudeiro", bufEsc], ["musgo", bufMus], ["curandeira", bufCur]] as const) {
+    assert(buf[0] === 0xff && buf[1] === 0xd8, `arte ${nome}.jpg e JPG valido`);
+  }
+  // Icones: todo icone do manifesto existe; todo PNG da pasta esta no manifesto.
+  for (const [name, ico] of Object.entries(NAV_ICONS)) {
+    assert(existsSync(`public/assets/icones/${ico.file}`), `manifesto: icone ${ico.file} existe`);
+    assert(!!ico.emoji, `icone ${name} tem emoji de fallback`);
+  }
+  const iconImgs = imgFiles("public/assets/icones");
+  assert(
+    iconImgs.every((f) => Object.values(NAV_ICONS).some((i) => i.file === f)),
+    "manifesto: todo PNG de assets/icones esta listado",
+  );
+  // Avatares: todo id do manifesto existe como PNG; todo PNG esta no manifesto.
+  for (const id of AVATAR_ART_IDS) {
+    assert(existsSync(`public/assets/avatares/${id}.png`), `manifesto: avatar ${id}.png existe`);
+    assert(validAvatar(avatarArtValue(id)) && avatarArtFile(avatarArtValue(id)) === `${id}.png`, `avatar de arte ${id} valido`);
+  }
+  const avatarImgs = imgFiles("public/assets/avatares");
+  assert(
+    avatarImgs.every((f) => AVATAR_ART_IDS.includes(f.replace(/\.png$/i, ""))),
+    "manifesto: todo PNG de assets/avatares esta listado",
+  );
+  // Avatares emoji antigos continuam validos; valor invalido nao passa.
+  assert(validAvatar("🦊") && validAvatar("🐺"), "avatar emoji antigo continua valido");
+  assert(!validAvatar("art:nao_existe") && !validAvatar("x") && avatarArtFile("🦊") === null, "avatar invalido e recusado");
+  assert(AVATAR_ART_PREFIX === "art:", "prefixo de avatar de arte");
+}
+console.log("v1.3.15 ok: manifesto de artes, icones e avatares confere com os arquivos");

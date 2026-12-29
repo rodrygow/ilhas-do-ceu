@@ -1195,6 +1195,53 @@ function simulate(teamA, teamB, seed, round) {
   };
 }
 
+// src/art.ts
+var UNIT_ART = {
+  escudeiro: "escudeiro.jpg",
+  musgo: "musgo.jpg",
+  curandeira: "curandeira.jpg",
+  urso: "urso.jpg",
+  ursozinho: "ursozinho.jpg"
+};
+var NAV_ICONS = {
+  home: { file: "home.png", emoji: "\uD83C\uDFE0" },
+  luta: { file: "luta.png", emoji: "⚔" },
+  loja: { file: "loja.png", emoji: "\uD83D\uDECD️" },
+  ouro: { file: "ouro.png", emoji: "\uD83E\uDE99" },
+  booster: { file: "booster.png", emoji: "\uD83C\uDF81" },
+  colecao: { file: "colecao.png", emoji: "\uD83C\uDCCF" },
+  trofeu: { file: "trofeu.png", emoji: "\uD83C\uDFC6" },
+  congelar: { file: "congelar.png", emoji: "\uD83E\uDDCA" },
+  reroll: { file: "reroll.png", emoji: "\uD83D\uDD04" },
+  portal: { file: "portal.png", emoji: "\uD83C\uDF00" },
+  escudo: { file: "escudo.png", emoji: "\uD83D\uDEE1️" },
+  vida: { file: "vida.png", emoji: "❤️" }
+};
+var AVATAR_ART_IDS = [
+  "bruxa",
+  "cyberpunk",
+  "escudeiro",
+  "gargula",
+  "ladina",
+  "lobo",
+  "necromante",
+  "oraculo",
+  "pirata",
+  "raposa",
+  "steampunk",
+  "urso-geada"
+];
+var AVATAR_ART_PREFIX = "art:";
+function avatarArtFile(avatar) {
+  if (!avatar || !avatar.startsWith(AVATAR_ART_PREFIX))
+    return null;
+  const id = avatar.slice(AVATAR_ART_PREFIX.length);
+  return AVATAR_ART_IDS.includes(id) ? `${id}.png` : null;
+}
+function avatarArtValue(id) {
+  return `${AVATAR_ART_PREFIX}${id}`;
+}
+
 // src/game.ts
 var START_HEARTS = 25;
 var FIELD_SIZE = 6;
@@ -2958,7 +3005,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.14";
+var APP_VERSION = "1.3.15";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3021,12 +3068,25 @@ function hue(id) {
     h = (h * 31 + id.charCodeAt(i)) % 360;
   return h;
 }
-function artHtml(unitId, icon, art) {
-  const base = art ?? unitId;
-  return `<div class="art" style="--h:${hue(unitId)}">
-    <span class="emoji">${icon}</span>
-    <img src="assets/units/${base}.png" alt="" loading="lazy" draggable="false" onerror="const s=this.getAttribute('src')||'';if(s.endsWith('.png'))this.src=s.replace(/\\.png$/,'.jpg');else if(s.endsWith('.jpg'))this.src=s.replace(/\\.jpg$/,'.webp');else this.remove()">
+function artHtml(unitId, icon, _art) {
+  const file = UNIT_ART[unitId];
+  const img = file ? `<img src="assets/units/${file}" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : "";
+  return `<div class="art${file ? " has-art" : " no-art"}" style="--h:${hue(unitId)}">
+    <span class="emoji">${icon}</span>${img}
   </div>`;
+}
+function iconHtml(name) {
+  const ico = NAV_ICONS[name];
+  return `<img class="ico ico-${name}" src="assets/icones/${ico.file}" alt="" draggable="false" onerror="this.replaceWith('${ico.emoji}')">`;
+}
+function avatarHtml(av) {
+  const file = avatarArtFile(av);
+  if (file)
+    return `<img class="av-img" src="assets/avatares/${file}" alt="" draggable="false" onerror="this.replaceWith('${AVATARS[0]}')">`;
+  return `<span class="av-emoji">${av}</span>`;
+}
+function avatarChoices() {
+  return [...AVATARS, ...AVATAR_ART_IDS.map(avatarArtValue)];
 }
 function keywordsHtml(kws) {
   if (kws.length === 0)
@@ -3098,7 +3158,7 @@ function itemChips(ids) {
 }
 function authHtml() {
   const isCreate = authMode === "criar";
-  const avatars = AVATARS.map((a) => `<button type="button" class="avatar-opt ${form.avatar === a ? "on" : ""}" data-act="pick-avatar" data-v="${a}">${a}</button>`).join("");
+  const avatars = avatarChoices().map((a) => `<button type="button" class="avatar-opt ${form.avatar === a ? "on" : ""}" data-act="pick-avatar" data-v="${a}">${avatarHtml(a)}</button>`).join("");
   return `<div class="auth-wrap">
     <div class="brand big">
       <span class="codename">codinome</span>
@@ -3166,11 +3226,11 @@ function historyHtml(history) {
   const rows = history.map((h) => {
     const d = new Date(h.at);
     const date = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    const place = h.champion ? "\uD83C\uDFC6 #1" : `#${h.placement}`;
+    const place = h.champion ? `${iconHtml("trofeu")} #1` : `#${h.placement}`;
     const phase = h.qualified ? `Fase de vidas${h.livesWins ? ` · ${h.livesWins}V` : ""}` : "Saiu nos grupos";
     return `<tr class="${h.champion ? "me" : ""}">
         <td>${esc(date)}</td><td><b>${esc(place)}</b></td><td>${h.groupWins}V ${h.groupDraws}E</td>
-        <td>${esc(phase)}</td><td>+${h.xp} XP</td><td>+${h.coins} \uD83E\uDE99</td></tr>`;
+        <td>${esc(phase)}</td><td>+${h.xp} XP</td><td>+${h.coins} ${iconHtml("ouro")}</td></tr>`;
   }).join("");
   return `<div class="hist-wrap"><table class="tb"><thead><tr><th>Data</th><th>Colocação</th><th>Grupos</th><th>Fase</th><th>XP</th><th>Moedas</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
@@ -3185,21 +3245,21 @@ function homeHtml() {
   const a = account;
   const prog = levelProgress(a.xp);
   const draft = profileDraft ?? { nickname: a.nickname, avatar: a.avatar };
-  const avatars = AVATARS.map((av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${av}</button>`).join("");
+  const avatars = avatarChoices().map((av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${avatarHtml(av)}</button>`).join("");
   const deckErr = validateDeck(a.deck, a.collection);
   const canContinue = !!savedRun && !!savedRun.state;
   return `<header>
     ${brandHtml()}
     <div class="hstats">
-      <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+      <span class="pill pill-user">${avatarHtml(a.avatar)} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
       <span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(a.mmr)}</b></span>
-      <span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span>
+      <span class="pill pill-coin">${iconHtml("ouro")} <b>${a.coins}</b> moedas</span>
       <span class="pill pill-frag">\uD83D\uDC8E <b>${totalFragments(a)}</b> fragmentos</span>
     </div>
   </header>
   <div class="home-wrap">
     <section class="panel profile-card">
-      <div class="big-avatar">${a.avatar}</div>
+      <div class="big-avatar">${avatarHtml(a.avatar)}</div>
       <div class="profile-info">
         <h1>${esc(a.nickname)}</h1>
         <div class="uname">@${esc(a.username)}</div>
@@ -3220,10 +3280,10 @@ function homeHtml() {
         <button class="btn" data-act="abandon-run">Abandonar torneio</button>
       </div>
       <p class="muted">${esc(runLabel(savedRun.state))}</p>` : ""}
-      <p class="muted">Torneio com 16 jogadores: Grupos A e B (8 cada) → fase de vidas (3 ❤).</p>
+      <p class="muted">Torneio com 16 jogadores: Grupos A e B (8 cada) → fase de vidas (3 ${iconHtml("vida")}).</p>
       <div class="home-menu">
-        <button class="btn" data-act="open-coll" data-v="loja">\uD83D\uDECD️ Loja de boosters</button>
-        <button class="btn" data-act="open-coll" data-v="deck">\uD83C\uDCCF Editar deck (${a.deck.length}/${DECK_SIZE})</button>
+        <button class="btn" data-act="open-coll" data-v="loja">${iconHtml("loja")} Loja de boosters</button>
+        <button class="btn" data-act="open-coll" data-v="deck">${iconHtml("colecao")} Editar deck (${a.deck.length}/${DECK_SIZE})</button>
       </div>
       ${deckErr ? `<div class="msg err">Deck inválido: ${esc(deckErr)}</div>` : ""}
       ${homeMsg ? `<div class="msg ${homeMsg.startsWith("ok:") ? "ok" : "err"}">${esc(homeMsg.replace(/^(ok|err):/, ""))}</div>` : ""}
@@ -3535,7 +3595,7 @@ function tryBuy(i) {
   const id = match.shop[i];
   const poor = !!id && match.gold < SHOP_CARD_COST;
   const full = !!id && !poor && match.hand.length >= HAND_SIZE;
-  gameMsg = poor ? `Ouro insuficiente: cada carta custa \uD83E\uDE99${SHOP_CARD_COST}` : full ? "Mão cheia — venda ou posicione uma carta" : "";
+  gameMsg = poor ? `Ouro insuficiente: cada carta custa ${SHOP_CARD_COST} de ouro` : full ? "Mão cheia — venda ou posicione uma carta" : "";
   render();
 }
 async function backToHome() {
@@ -3709,19 +3769,19 @@ function headerHtml() {
   if (t.phase === "grupos") {
     phasePill = `<span class="pill">Grupo ${h.group} · R${t.groupRound}/${GROUP_ROUNDS}</span><span class="pill pill-pts">\uD83C\uDFC5 <b>${h.points}</b> pts</span>`;
   } else if (t.phase === "vidas") {
-    phasePill = `<span class="pill">Fase de vidas · R${t.livesRound}</span><span class="pill pill-heart">❤ <b>${h.lives}</b> vidas</span>`;
+    phasePill = `<span class="pill">Fase de vidas · R${t.livesRound}</span><span class="pill pill-heart">${iconHtml("vida")} <b>${h.lives}</b> vidas</span>`;
   } else {
     phasePill = `<span class="pill">Torneio encerrado</span>`;
   }
   return `<header>
     ${brandHtml()}
     <div class="hstats">
-      ${acc ? `<span class="pill pill-user">${acc.avatar} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
+      ${acc ? `<span class="pill pill-user">${avatarHtml(acc.avatar)} <b>${esc(acc.nickname)}</b> · Nv ${acc.level}</span>` : ""}
       ${acc ? `<span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(acc.mmr)}</b></span>` : ""}
       ${phasePill}
       <span class="pill">Rodada <b>${match.round}</b></span>
       <span class="pill">Loja Nv <b>${match.shopLevel()}</b></span>
-      <span class="pill pill-gold">\uD83E\uDE99 <b>${match.gold}</b></span>
+      <span class="pill pill-gold">${iconHtml("ouro")} <b>${match.gold}</b></span>
     </div>
   </header>`;
 }
@@ -3731,12 +3791,12 @@ function opponentBarHtml() {
   const opp = t.humanOpponent();
   const ghost = t.humanGhost();
   const phaseTxt = t.phase === "grupos" ? `Grupo ${h.group} · Rodada ${t.groupRound} de ${GROUP_ROUNDS}` : `Fase de vidas · Rodada ${t.livesRound}`;
-  const myTxt = t.phase === "grupos" ? `${h.points} pts · ${h.wins}V ${h.draws}E ${h.losses}D` : `${h.lives} ❤ de ${LIVES}`;
-  const oppTxt = opp ? t.phase === "grupos" ? `${opp.points} pts` : `${opp.lives} ❤` : "";
+  const myTxt = t.phase === "grupos" ? `${h.points} pts · ${h.wins}V ${h.draws}E ${h.losses}D` : `${h.lives} ${iconHtml("vida")} de ${LIVES}`;
+  const oppTxt = opp ? t.phase === "grupos" ? `${opp.points} pts` : `${opp.lives} ${iconHtml("vida")}` : "";
   return `<div class="opp-bar">
     <span class="pill">${phaseTxt}</span>
-    <span class="pill pill-me">${account?.avatar ?? "\uD83D\uDE42"} <b>${esc(h.name)}</b> · ${myTxt}</span>
-    ${ghostLoading ? `<span class="pill pill-foe">\uD83C\uDF10 Buscando adversário…</span>` : ghost ? `<span class="pill pill-foe">vs ${ghost.avatar} <b>${esc(ghost.nickname)}</b> · \uD83C\uDF10 time de jogador</span>` : opp ? `<span class="pill pill-foe">vs ${opp.avatar} <b>${esc(opp.name)}</b>${oppTxt ? ` · ${oppTxt}` : ""}</span>` : `<span class="pill">Você descansa nesta rodada</span>`}
+    <span class="pill pill-me">${avatarHtml(account?.avatar ?? "\uD83D\uDE42")} <b>${esc(h.name)}</b> · ${myTxt}</span>
+    ${ghostLoading ? `<span class="pill pill-foe">\uD83C\uDF10 Buscando adversário…</span>` : ghost ? `<span class="pill pill-foe">vs ${avatarHtml(ghost.avatar)} <b>${esc(ghost.nickname)}</b> · \uD83C\uDF10 time de jogador</span>` : opp ? `<span class="pill pill-foe">vs ${avatarHtml(opp.avatar)} <b>${esc(opp.name)}</b>${oppTxt ? ` · ${oppTxt}` : ""}</span>` : `<span class="pill">Você descansa nesta rodada</span>`}
   </div>`;
 }
 function tournamentHtml() {
@@ -3747,7 +3807,7 @@ function tournamentHtml() {
     const table = (g) => {
       const rank = t.standing(g);
       const rows = rank.map((e, i) => `<tr class="${e.human ? "me" : ""} ${i < QUALIFY_PER_GROUP ? "qual" : ""}">
-            <td>${i + 1}</td><td class="tn">${e.avatar} ${esc(e.name)}</td><td>${e.wins}</td><td>${e.draws}</td><td>${e.losses}</td><td><b>${e.points}</b></td></tr>`).join("");
+            <td>${i + 1}</td><td class="tn">${avatarHtml(e.avatar)} ${esc(e.name)}</td><td>${e.wins}</td><td>${e.draws}</td><td>${e.losses}</td><td><b>${e.points}</b></td></tr>`).join("");
       return `<div class="grp"><h3 class="syn-sub">Grupo ${g} <small>top ${QUALIFY_PER_GROUP} passam</small></h3>
         <table class="tb"><thead><tr><th>#</th><th>Participante</th><th>V</th><th>E</th><th>D</th><th>Pts</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     };
@@ -3759,9 +3819,9 @@ function tournamentHtml() {
   if (t.phase === "vidas") {
     const alive = t.livesStanding();
     const rows = alive.map((e, i) => `<tr class="${e.human ? "me" : ""}">
-          <td>${i + 1}</td><td class="tn">${e.avatar} ${esc(e.name)}</td><td>${"❤".repeat(e.lives)}</td></tr>`).join("");
+          <td>${i + 1}</td><td class="tn">${avatarHtml(e.avatar)} ${esc(e.name)}</td><td>${Array.from({ length: e.lives }, () => iconHtml("vida")).join("")}</td></tr>`).join("");
     const out = t.entrants.filter((e) => !e.alive && e.placement >= 2 && e.placement <= QUALIFY_PER_GROUP * 2).sort((a, b) => b.placement - a.placement);
-    const outRows = out.map((e) => `<tr class="out"><td>#${e.placement}</td><td class="tn">${e.avatar} ${esc(e.name)}</td></tr>`).join("");
+    const outRows = out.map((e) => `<tr class="out"><td>#${e.placement}</td><td class="tn">${avatarHtml(e.avatar)} ${esc(e.name)}</td></tr>`).join("");
     return `<section class="panel">
       <h2>Fase de vidas <small>${LIVES} vidas cada · quem perde perde 1 vida</small></h2>
       <table class="tb"><thead><tr><th>#</th><th>Participante</th><th>Vidas</th></tr></thead><tbody>${rows}</tbody></table>
@@ -3773,7 +3833,7 @@ function tournamentHtml() {
 function shopCardHtml(i) {
   const id = match.shop[i];
   const frozen = !!match.frozen[i];
-  const freezeBtn = `<button class="btn tiny" data-act="freeze" data-i="${i}">${frozen ? "\uD83D\uDD25 Descongelar" : "\uD83E\uDDCA Congelar"}</button>`;
+  const freezeBtn = `<button class="btn tiny" data-act="freeze" data-i="${i}">${frozen ? "\uD83D\uDD25 Descongelar" : `${iconHtml("congelar")} Congelar`}</button>`;
   if (!id) {
     return `<div class="card empty${frozen ? " frozen" : ""}">
       <span class="empty-txt">${frozen ? "vendido · congelado" : "vendido"}</span>
@@ -3784,13 +3844,13 @@ function shopCardHtml(i) {
   const canAfford = match.gold >= SHOP_CARD_COST;
   return `<div class="card draggable rar-${def.rarity}${frozen ? " frozen" : ""}" draggable="true" data-drag="shop" data-i="${i}">
     ${artHtml(id, def.icon, def.art)}
-    <div class="cname">${def.name}${frozen ? " \uD83E\uDDCA" : ""}</div>
+    <div class="cname">${def.name}${frozen ? ` ${iconHtml("congelar")}` : ""}</div>
     <div class="meta"><span class="lvl">Nv ${def.cost}</span>${rarityChip(def)}${classChip(def.cls)}${raceChip(def.race)}</div>
     <div class="cstats"><span class="atk">⚔ ${def.atk}</span><span class="hp">❤ ${def.hp}</span></div>
     ${keywordsHtml(def.keywords)}
     ${abilityHtml(def)}
     ${abilityDescHtml(def)}
-    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar \uD83E\uDE99${SHOP_CARD_COST}</button>
+    <button class="btn buy" data-act="buy" data-i="${i}" ${canAfford ? "" : "disabled"}>Comprar ${iconHtml("ouro")}${SHOP_CARD_COST}</button>
     ${freezeBtn}
   </div>`;
 }
@@ -3823,7 +3883,7 @@ function fieldHtml() {
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
         <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
       </div>
-      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender \uD83E\uDE99${sellGoldFor(inst.stars)}</button>
+      <button class="btn tiny" data-act="sell-field" data-i="${i}">Vender ${iconHtml("ouro")}${sellGoldFor(inst.stars)}</button>
     </div>`);
   }
   return cards.join("");
@@ -3831,7 +3891,7 @@ function fieldHtml() {
 function handCardHtml(inst, i) {
   if (inst.unitId === PORTAL_ID) {
     return `<div class="card onhand portal-card">
-      <div class="art"><span class="emoji">\uD83C\uDF00</span></div>
+      <div class="art no-art"><span class="emoji">${iconHtml("portal")}</span></div>
       <div class="cname">Portal</div>
       <div class="meta"><span class="lvl">Especial</span></div>
       <div class="item-desc">Use para escolher 1 entre 3 cartas elegíveis da partida.</div>
@@ -3852,7 +3912,7 @@ function handCardHtml(inst, i) {
     ${abilityHtml(def)}
     ${abilityDescHtml(def)}
     ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
-    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender \uD83E\uDE99${sellGoldFor(inst.stars)}</button>
+    <button class="btn tiny" data-act="sell-hand" data-i="${i}">Vender ${iconHtml("ouro")}${sellGoldFor(inst.stars)}</button>
   </div>`;
 }
 function handHtml() {
@@ -3991,10 +4051,10 @@ function portalOfferHtml() {
         ${abilityDescHtml(def)}
       </button>`;
   }).join("");
-  return `<div class="overlay"><div class="overlay-card level-draft">
-    <h1>\uD83C\uDF00 Portal</h1>
+  return `<div class="overlay"><div class="overlay-card level-draft portal-modal">
+    <h1>${iconHtml("portal")} Portal</h1>
     <p>Escolha 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio.</p>
-    <div class="draft-row">${cards}</div>
+    <div class="draft-row portal-row">${cards}</div>
     <div class="actions"><button class="btn" data-act="cancel-portal">Fechar sem usar</button></div>
   </div></div>`;
 }
@@ -4003,35 +4063,35 @@ function recruitHtml() {
   const upgCost = match.upgradeCost();
   const maxLvl = match.shopLevel() >= 5;
   const canUpg = match.canUpgrade();
-  const upgTxt = maxLvl ? "Loja no nível máximo" : `Subir loja \uD83E\uDE99${upgCost}${match.upgradeDiscount > 0 ? ` (base \uD83E\uDE99${UPGRADE_BASE_COST[match.shopLevel() + 1]} - desconto \uD83E\uDE99${match.upgradeDiscount})` : ""}`;
+  const upgTxt = maxLvl ? "Loja no nível máximo" : `Subir loja ${iconHtml("ouro")}${upgCost}${match.upgradeDiscount > 0 ? ` (base ${iconHtml("ouro")}${UPGRADE_BASE_COST[match.shopLevel() + 1]} - desconto ${iconHtml("ouro")}${match.upgradeDiscount})` : ""}`;
   return `${headerHtml()}
   ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
   <div class="layout">
     <main>
       <section class="panel">
         ${opponentBarHtml()}
-        <h2>Loja <small>Loja Nv ${match.shopLevel()} · cartas até Nv ${match.shopLevel()} · cada carta custa \uD83E\uDE99${SHOP_CARD_COST} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
+        <h2>Loja <small>Loja Nv ${match.shopLevel()} · cartas até Nv ${match.shopLevel()} · cada carta custa ${iconHtml("ouro")}${SHOP_CARD_COST} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
         <div class="shop-x">
-          <span class="pill pill-gold shop-gold">\uD83E\uDE99 <b>${match.gold}</b> ouro da rodada</span>
-          <button class="btn" data-act="upgrade-shop" ${canUpg ? "" : "disabled"} title="Sobe a loja 1 nível. O custo cai \uD83E\uDE991 a cada rodada sem subir (mínimo \uD83E\uDE990) e zera o desconto ao subir.">${upgTxt}</button>
-          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras e descongela a loja. Custa \uD83E\uDE99${match.refreshCost()}.">\uD83D\uDD04 Atualizar loja \uD83E\uDE99${match.refreshCost()}</button>
+          <span class="pill pill-gold shop-gold">${iconHtml("ouro")} <b>${match.gold}</b> ouro da rodada</span>
+          <button class="btn" data-act="upgrade-shop" ${canUpg ? "" : "disabled"} title="Sobe a loja 1 nível. O custo cai 1 de ouro a cada rodada sem subir (mínimo 0) e zera o desconto ao subir.">${upgTxt}</button>
+          <button class="btn" data-act="refresh" ${canRefresh ? "" : "disabled"} title="Troca as 5 cartas da loja por outras e descongela a loja. Custa ${match.refreshCost()} de ouro.">${iconHtml("reroll")} Atualizar loja ${iconHtml("ouro")}${match.refreshCost()}</button>
         </div>
         ${gameMsg ? `<div class="msg err">${esc(gameMsg)}</div>` : ""}
-        ${match.gold < SHOP_CARD_COST && match.shop.some((id) => !!id) ? `<div class="msg err">Ouro insuficiente: cada carta custa \uD83E\uDE99${SHOP_CARD_COST}.</div>` : ""}
+        ${match.gold < SHOP_CARD_COST && match.shop.some((id) => !!id) ? `<div class="msg err">Ouro insuficiente: cada carta custa ${SHOP_CARD_COST} de ouro.</div>` : ""}
         <div class="shop-row">${[0, 1, 2, 3, 4].map(shopCardHtml).join("")}</div>
       </section>
       <section class="panel">
         <h2>Seu campo <small>6 espaços · atacam da esquerda para a direita (1 → 6)</small></h2>
         <div class="field-row" data-drop="field" data-i="${FIELD_SIZE}">${fieldHtml()}</div>
         <div class="actions">
-          <button class="btn primary" id="fight-btn" data-act="fight" ${fighting || ghostLoading || runSave === "saving" ? "disabled" : ""}>${fighting ? "Lutando…" : "Pronto — Lutar! ⚔"}</button>
+          <button class="btn primary" id="fight-btn" data-act="fight" ${fighting || ghostLoading || runSave === "saving" ? "disabled" : ""}>${fighting ? "Lutando…" : `${iconHtml("luta")} Pronto — Lutar!`}</button>
           <span class="pill" id="save-pill">${savePillText()}</span>
-          <button class="btn" data-act="back-home" ${busy ? "disabled" : ""}>Voltar ao início</button>
+          <button class="btn" data-act="back-home" ${busy ? "disabled" : ""}>${iconHtml("home")} Voltar ao início</button>
           <button class="btn" data-act="abandon-run" ${busy ? "disabled" : ""}>Abandonar torneio</button>
         </div>
       </section>
       <section class="panel">
-        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">\uD83C\uDF00 Portal pendente x${match.portalPending} — libere espaço</span>` : ""}</h2>
+        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">${iconHtml("portal")} Portal pendente x${match.portalPending} — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
       </section>
       <section class="panel">
@@ -4049,7 +4109,7 @@ function hpPct(f) {
 }
 function fighterHtml(side, f) {
   const dead = f.hp <= 0;
-  const status = dead ? "" : f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
+  const status = dead ? "" : f.escudo ? `<span class="kw kw-escudo">${iconHtml("escudo")}${KEYWORD_NAME.escudo}</span>` : "";
   return `<div class="bfighter ${dead ? "dead" : ""}" id="bf-${side}-${f.uid}">
     ${artHtml(f.unitId, f.icon, f.art)}
     <div class="hpbar"><i style="width:${hpPct(f)}%"></i></div>
@@ -4072,7 +4132,7 @@ function battleHtml() {
       <div class="bhead">
         <span class="side-name foe-name">${b.opponent}</span>
         <span class="vs">vs</span>
-        <span class="side-name you-name">${account?.avatar ?? ""} ${esc(tour?.human.name ?? "Você")}</span>
+        <span class="side-name you-name">${avatarHtml(account?.avatar ?? "")} ${esc(tour?.human.name ?? "Você")}</span>
       </div>
       <div class="bteam" id="team-b">${listB.length ? listB.map((f) => fighterHtml("b", f)).join("") : empty}</div>
       <div class="log" id="battle-log"><div class="muted">A luta começa…</div></div>
@@ -4087,7 +4147,7 @@ function battleHtml() {
 function statusesHtml(f) {
   if (f.hp <= 0)
     return "";
-  return f.escudo ? `<span class="kw kw-escudo">${KEYWORD_NAME.escudo}</span>` : "";
+  return f.escudo ? `<span class="kw kw-escudo">${iconHtml("escudo")}${KEYWORD_NAME.escudo}</span>` : "";
 }
 function updateFighter(side, f) {
   const el = document.getElementById(`bf-${side}-${f.uid}`);
@@ -4199,9 +4259,9 @@ function resultHtml() {
   <div class="overlay">
     <div class="overlay-card">
       <div class="bhead">
-        <span class="side-name foe-name">${esc(rv.opponentAvatar)} ${esc(rv.opponentName)}</span>
+        <span class="side-name foe-name">${avatarHtml(rv.opponentAvatar ?? "")} ${esc(rv.opponentName)}</span>
         <span class="vs">vs</span>
-        <span class="side-name you-name">${account?.avatar ?? ""} ${esc(t.human.name)}</span>
+        <span class="side-name you-name">${avatarHtml(account?.avatar ?? "")} ${esc(t.human.name)}</span>
       </div>
       <div class="bresult-slot"><h2 class="result ${cls}">${esc(resultLabel(rv))}</h2></div>
       <p class="muted">Resultado já gravado. A próxima rodada começa ao continuar.</p>
@@ -4215,7 +4275,7 @@ function endHtml() {
   const t = tour;
   const place = t.placement;
   const champion = t.champion;
-  const title = place === 1 ? "Campeão do torneio! \uD83C\uDFC6" : `Você ficou em #${place} de 16`;
+  const title = place === 1 ? `Campeão do torneio! ${iconHtml("trofeu")}` : `Você ficou em #${place} de 16`;
   const sub = place === 1 ? `Você foi o último de pé na fase de vidas. Grupo: ${t.humanGroupWins}V ${t.humanGroupDraws}E. Fase de vidas: ${t.humanLivesWins} vitórias.` : t.humanQualified ? `Você passou pela fase de grupos (${t.humanGroupWins}V ${t.humanGroupDraws}E, ${t.human.points} pts) e caiu na fase de vidas.` : `Você não passou da fase de grupos (${t.humanGroupWins}V ${t.humanGroupDraws}E, ${t.human.points} pts, #${t.humanGroupPos} do Grupo ${t.human.group}).`;
   const xpText = saveState === "saved" ? `+${xpGained} XP${levelUp ? ` · Subiu para o nível ${levelUp}!` : ""}` : saveState === "saving" ? `+${xpGained} XP (salvando…)` : saveState === "error" ? `+${xpGained} XP (não deu para salvar no servidor)` : "";
   const summary = diary.map((n) => `<div>${n}</div>`).join("");
@@ -4224,14 +4284,14 @@ function endHtml() {
     <div class="overlay-card end-card">
       <h1>${title}</h1>
       <p>${sub}</p>
-      ${champion && !champion.human ? `<p>Campeão: ${champion.avatar} <b>${esc(champion.name)}</b></p>` : ""}
+      ${champion && !champion.human ? `<p>Campeão: ${avatarHtml(champion.avatar)} <b>${esc(champion.name)}</b></p>` : ""}
       ${xpText ? `<p class="xp-gain">${xpText}</p>` : ""}
-      ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">\uD83E\uDE99 +${coinsGained} moedas para a loja de boosters</p>` : ""}
+      ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">${iconHtml("ouro")} +${coinsGained} moedas para a loja de boosters</p>` : ""}
       <div class="diary">${summary}</div>
       <div class="actions">
         ${saveState === "error" ? `<button class="btn primary" data-act="retry-save">Tentar salvar novamente</button>` : ""}
         <button class="btn primary" data-act="play">Jogar de novo</button>
-        <button class="btn" data-act="home">Voltar ao início</button>
+        <button class="btn" data-act="home">${iconHtml("home")} Voltar ao início</button>
       </div>
     </div>
   </div>`;
@@ -4301,15 +4361,15 @@ function boosterRevealHtml(a) {
   }).join("");
   return `<header>
     ${brandHtml()}
-    <div class="hstats"><span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span></div>
+    <div class="hstats"><span class="pill pill-coin">${iconHtml("ouro")} <b>${a.coins}</b> moedas</span></div>
   </header>
   <div class="overlay">
     <div class="overlay-card booster-reveal">
-      <h1>\uD83C\uDF81 Booster aberto!</h1>
+      <h1>${iconHtml("booster")} Booster aberto!</h1>
       <div class="reveal-row">${cards}</div>
       ${collMsg ? `<div class="msg err">${esc(collMsg.replace(/^err:/, ""))}</div>` : ""}
       <div class="actions">
-        <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>\uD83C\uDF81 Abrir outro · \uD83E\uDE99${BOOSTER_COST}</button>
+        <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>${iconHtml("booster")} Abrir outro · ${iconHtml("ouro")}${BOOSTER_COST}</button>
         <button class="btn" data-act="close-booster">Fechar</button>
       </div>
     </div>
@@ -4351,16 +4411,16 @@ function collectionHtml() {
   const header = `<header>
     ${brandHtml()}
     <div class="hstats">
-                  <span class="pill pill-user">${a.avatar} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
+                  <span class="pill pill-user">${avatarHtml(a.avatar)} <b>${esc(a.nickname)}</b> · Nv ${a.level}</span>
       <span class="pill" title="MMR: sobe ou cai pela colocação no torneio">⚔ MMR <b>${normalizeMmr(a.mmr)}</b></span>
-      <span class="pill pill-coin">\uD83E\uDE99 <b>${a.coins}</b> moedas</span>
+      <span class="pill pill-coin">${iconHtml("ouro")} <b>${a.coins}</b> moedas</span>
       <span class="pill pill-frag">\uD83D\uDC8E <b>${totalFragments(a)}</b> fragmentos</span>
     </div>
   </header>`;
   const tabs = `<div class="tabs">
-    <button class="tab ${collTab === "loja" ? "on" : ""}" data-act="coll-tab" data-v="loja">\uD83D\uDECD️ Loja de boosters</button>
-    <button class="tab ${collTab === "deck" ? "on" : ""}" data-act="coll-tab" data-v="deck">\uD83C\uDCCF Meu deck (${a.deck.length}/${DECK_SIZE})</button>
-    <button class="tab" data-act="home">← Início</button>
+    <button class="tab ${collTab === "loja" ? "on" : ""}" data-act="coll-tab" data-v="loja">${iconHtml("loja")} Loja de boosters</button>
+    <button class="tab ${collTab === "deck" ? "on" : ""}" data-act="coll-tab" data-v="deck">${iconHtml("colecao")} Meu deck (${a.deck.length}/${DECK_SIZE})</button>
+    <button class="tab" data-act="home">${iconHtml("home")} Início</button>
   </div>`;
   let body;
   if (collTab === "loja") {
@@ -4368,13 +4428,13 @@ function collectionHtml() {
     body = `<section class="panel">
       <h2>Loja de boosters <small>cada booster tem ${BOOSTER_SIZE} cartas</small></h2>
       <div class="booster-panel">
-        <div class="booster-visual">\uD83C\uDF81<span>${BOOSTER_SIZE} cartas</span></div>
+        <div class="booster-visual">${iconHtml("booster")}<span>${BOOSTER_SIZE} cartas</span></div>
         <div class="booster-info">
           <p>${BOOSTER_ODDS_TEXT}.</p>
           <p class="muted">Você guarda até ${MAX_DECK_COPIES} cópias de cada carta. Cópias repetidas viram <b>fragmentos</b> (${FRAGMENTS_TEXT}) para trocar por cartas mais abaixo.</p>
           <div class="frag-row">${fragmentsHtml(a)}</div>
-          <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>\uD83C\uDF81 Abrir booster · \uD83E\uDE99${BOOSTER_COST}</button>
-          ${a.coins < BOOSTER_COST ? `<p class="muted">Faltam \uD83E\uDE99${BOOSTER_COST - a.coins} moedas. Jogue um torneio para ganhar mais.</p>` : ""}
+          <button class="btn primary" data-act="open-booster" ${busy || a.coins < BOOSTER_COST ? "disabled" : ""}>${iconHtml("booster")} Abrir booster · ${iconHtml("ouro")}${BOOSTER_COST}</button>
+          ${a.coins < BOOSTER_COST ? `<p class="muted">Faltam ${BOOSTER_COST - a.coins} moedas. Jogue um torneio para ganhar mais.</p>` : ""}
         </div>
       </div>
       ${collMsg ? `<div class="msg ${collMsg.startsWith("ok:") ? "ok" : "err"}">${esc(collMsg.replace(/^(ok|err):/, ""))}</div>` : ""}

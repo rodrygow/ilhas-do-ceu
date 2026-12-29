@@ -2,6 +2,7 @@
 // Usado pelo navegador (src/main.ts) e pelo servidor (server.ts).
 
 import type { Rarity } from "./core";
+import { avatarArtFile } from "./art";
 
 export interface HistoryEntry {
   at: number; // data/hora do fim do torneio
@@ -220,5 +221,5 @@ export function validatePin(p: string): string | null {
 }
 
 export function validAvatar(a: string): boolean {
-  return AVATARS.includes(a);
+  return AVATARS.includes(a) || avatarArtFile(a) !== null;
 }

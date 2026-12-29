@@ -565,7 +565,8 @@ export interface SavedMatchState {
   upgradedThisRound?: boolean; // já subiu a loja nesta rodada
   frozen?: boolean[]; // slots congelados da loja
   levelDraft?: ItemId[] | null; // itens pendentes ao subir o nível da loja
-  portalPending?: number; // Portais esperando espaço na mão
+  portalPending?: number; // quantidade de Portais esperando espaço na mão (saves antigos)
+  pendingPortals?: { uid: number; choices: string[] }[] | null; // Portais pendentes em ordem, com opções (v1.3.11+)
   portalOffer?: { uid: number; choices: string[] } | null; // escolha de Portal aberta
   portalChoices?: { uid: number; choices: string[] }[] | null; // opções guardadas de cada Portal na mão
 }
@@ -639,6 +640,7 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       frozen: [...t.match.frozen],
       levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
       portalPending: t.match.portalPending,
+      pendingPortals: t.match.pendingPortals.map((p) => ({ uid: p.uid, choices: [...p.choices] })),
       portalOffer: t.match.portalOffer
         ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] }
         : null,
@@ -899,7 +901,7 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   t.match.upgradeDiscount = intIn(m.upgradeDiscount, 0, 99) ?? 0;
   t.match.upgradedThisRound = m.upgradedThisRound === true;
   t.match.frozen = Array.from({ length: SHOP_SIZE }, (_, i) => Array.isArray(m.frozen) && m.frozen[i] === true);
-  t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
+  t.match.pendingPortals = [];
   t.match.portalOffer = null;
   t.match.portalChoices = new Map();
   const portalInHand = (uid: number | null): boolean =>
@@ -931,6 +933,21 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
       console.warn("[torneio] save migrado: oferta de Portal aberta era inválida e foi fechada");
     }
   }
+  // Portais pendentes em ordem (v1.3.11+). Save antigo guardava só a quantidade:
+  // cada Portal pendente antigo entra na fila sem opções e sorteia uma vez ao abrir.
+  if (Array.isArray(m.pendingPortals)) {
+    const seenPending = new Set<number>();
+    for (const entry of m.pendingPortals.slice(0, 20)) {
+      if (!isObj(entry)) continue;
+      const uid = intIn(entry.uid, 1, 1e9);
+      if (uid === null || seenPending.has(uid) || portalInHand(uid)) continue;
+      seenPending.add(uid);
+      t.match.pendingPortals.push({ uid, choices: readChoices(entry.choices) });
+    }
+  } else {
+    const legacyPending = intIn(m.portalPending, 0, 20) ?? 0;
+    for (let i = 0; i < legacyPending; i++) t.match.pendingPortals.push({ uid: 0, choices: [] });
+  }
   t.match.levelDraft = null;
   if (Array.isArray(m.levelDraft)) {
     const draft: ItemId[] = [];
@@ -950,10 +967,13 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
   let maxUid = 0;
   for (const u of [...t.match.hand, ...t.match.human.field]) maxUid = Math.max(maxUid, u.uid);
   for (const e of t.entrants) for (const u of e.team) maxUid = Math.max(maxUid, u.uid);
+  for (const p of t.match.pendingPortals) maxUid = Math.max(maxUid, p.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
+  for (const p of t.match.pendingPortals) if (p.uid <= 0) p.uid = t.match.nextUid++;
   t.match.flushPortals();
   for (const u of t.match.hand) maxUid = Math.max(maxUid, u.uid);
+  for (const p of t.match.pendingPortals) maxUid = Math.max(maxUid, p.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
   // sorteios seguintes continuam diferentes do início da partida

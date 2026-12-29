@@ -1004,6 +1004,7 @@ function handCardHtml(inst: UnitInst, i: number): string {
       <div class="meta"><span class="lvl">Especial</span></div>
       <div class="item-desc">Use para escolher 1 entre 3 cartas elegíveis da partida.</div>
       <button class="btn tiny" data-act="use-portal" data-i="${i}">Usar Portal</button>
+      <button class="btn tiny" data-act="discard-portal" data-i="${i}" ${fighting ? "disabled" : ""} title="Descarta o Portal e soma 1 de ouro nesta rodada">Descartar por 1 de ouro</button>
     </div>`;
   }
   const def = UNIT_BY_ID[inst.unitId];
@@ -1116,7 +1117,7 @@ function helperHtml(): string {
         <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras, custa 🪙${REFRESH_COST} e não tem limite por rodada. Ele também descongela a loja. Use <b>Congelar</b> em um espaço da loja para guardar a carta (ou o espaço vendido/vazio) para a próxima rodada; slots congelados descongelam sozinhos no início da rodada seguinte.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: 🎭 <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</li>
-        <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
+        <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal. As 3 opções ficam travadas ao gerar o Portal: fechar, reabrir ou recarregar a página mostra as mesmas opções. Dá para descartar o Portal por 🪙1 de ouro, menos durante o combate. Sem espaço na mão, o Portal fica pendente e entra sozinho quando abrir espaço.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda cartas por 🪙${sellGoldFor(1)} (★), 🪙${sellGoldFor(2)} (★★) ou 🪙${sellGoldFor(3)} (★★★).</li>
         <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
@@ -1217,7 +1218,7 @@ function recruitHtml(): string {
         </div>
       </section>
       <section class="panel">
-        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">🌀 Portal pendente (${match.portalPending}) — libere espaço</span>` : ""}</h2>
+        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">🌀 Portal pendente x${match.portalPending} — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
       </section>
       <section class="panel">
@@ -2065,6 +2066,17 @@ document.addEventListener("click", (ev) => {
       gameMsg = "";
       sel = null;
       commit();
+      break;
+    case "discard-portal":
+      if (fighting || view !== "recruit") {
+        render();
+        break;
+      }
+      if (match.discardPortal(i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else render();
       break;
     case "sell-hand":
       if (match.sell("hand", i)) {

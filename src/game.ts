@@ -55,6 +55,8 @@ export const SHOP_CARD_COST = 3;
 export const UPGRADE_BASE_COST: Record<number, number> = { 2: 4, 3: 6, 4: 8, 5: 10 };
 // Carta especial de fusão: não está no catálogo e só existe na mão.
 export const PORTAL_ID = "portal";
+// Ouro recebido ao descartar um Portal da mão.
+export const PORTAL_DISCARD_GOLD = 1;
 // Teto de ouro por rodada para os robôs a partir da rodada 10.
 export const BOT_GOLD_CAP = 9;
 export const BOT_GOLD_CAP_FROM_ROUND = 10;
@@ -132,9 +134,14 @@ export class Match {
   frozen: boolean[] = Array.from({ length: SHOP_SIZE }, () => false); // slots congelados
   playedThisRound = new Set<number>(); // uids que já dispararam Ao Jogar nesta rodada
   levelDraft: ItemId[] | null = null; // escolha de item pendente ao subir o nível da loja
-  portalPending = 0; // Portais esperando espaço na mão
+  pendingPortals: { uid: number; choices: string[] }[] = []; // Portais esperando espaço na mão, em ordem
   portalOffer: { uid: number; choices: string[] } | null = null; // escolha do Portal aberta
   portalChoices = new Map<number, string[]>(); // opções sorteadas por Portal (não muda ao fechar/abrir)
+
+  // Quantidade de Portais pendentes (fora da mão).
+  get portalPending(): number {
+    return this.pendingPortals.length;
+  }
 
   constructor(
     seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -355,17 +362,28 @@ export class Match {
     return true;
   }
 
-  // Portal pendente entra na mão assim que houver espaço. Nunca é perdido.
+  // Portal pendente entra na mão assim que houver espaço, na ordem em que foi gerado.
+  // Nunca é perdido; as opções sorteadas na geração viajam com o Portal.
   flushPortals(): void {
-    while (this.portalPending > 0 && this.hand.length < HAND_SIZE) {
-      this.portalPending--;
-      this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
+    while (this.pendingPortals.length > 0 && this.hand.length < HAND_SIZE) {
+      const p = this.pendingPortals.shift()!;
+      if (!Number.isFinite(p.uid) || p.uid <= 0) p.uid = this.nextUid++;
+      this.hand.push({ uid: p.uid, unitId: PORTAL_ID, stars: 1 });
+      if (p.choices.length > 0) this.portalChoices.set(p.uid, [...p.choices]);
     }
   }
 
+  // Sorteia as 3 opções uma única vez ao gerar o Portal.
+  // Sem espaço na mão, o Portal (com suas opções) fica pendente.
   private grantPortal(): void {
-    if (this.hand.length < HAND_SIZE) this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
-    else this.portalPending++;
+    const uid = this.nextUid++;
+    const choices = this.rollPortalChoices();
+    if (this.hand.length < HAND_SIZE) {
+      this.hand.push({ uid, unitId: PORTAL_ID, stars: 1 });
+      if (choices.length > 0) this.portalChoices.set(uid, choices);
+    } else {
+      this.pendingPortals.push({ uid, choices });
+    }
   }
 
   // Junta 3 cópias iguais (mão + campo). A unidade mantida prefere estar no campo.
@@ -408,6 +426,19 @@ export class Match {
       }
     }
     this.flushPortals();
+  }
+
+  // Descarta um Portal da mão por 1 de ouro. O ouro entra na rodada atual.
+  // Não descarta com a escolha aberta (nem durante o combate, que a tela controla).
+  discardPortal(handIndex: number): boolean {
+    const inst = this.hand[handIndex];
+    if (!inst || inst.unitId !== PORTAL_ID) return false;
+    if (this.portalOffer) return false;
+    this.hand.splice(handIndex, 1);
+    this.portalChoices.delete(inst.uid);
+    this.gold += PORTAL_DISCARD_GOLD;
+    this.flushPortals();
+    return true;
   }
 
   // Vender carta da mão ou do campo: ★ = 1, ★★ = 3, ★★★ = 9. Portal não vende.

@@ -24,7 +24,7 @@ import {
   type RaceId,
   type UnitInst,
 } from "../src/core";
-import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
+import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_DISCARD_GOLD, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
 import {
   GROUP_ROUNDS,
   GROUP_SIZE,
@@ -1996,3 +1996,153 @@ console.log("v1.3.9 ok: ouro 3->10, carta a 3, upgrade manual com desconto, cong
   assert(!!rold2 && rold2.lastOpponentId === null, "save antigo sem ultimo oponente restaura com null");
 }
 console.log("v1.3.10 ok: ghosts justos (schema, teto de copias, regras, fallback), nao-repeticao e MMR basico");
+
+// 18) v1.3.11: Portal sem exploit (opcoes travadas), descarte por 1 de ouro,
+// pendentes em ordem e save antigo com Portal sem opcoes
+{
+  const ids11 = ["broto", "pedrinha", "asa", "musgo", "lobo", "tartaruga", "cabra"];
+  const sameChoices = (a: string[], b: string[]): boolean => [...a].sort().join(",") === [...b].sort().join(",");
+
+  // Portal gerado ja nasce com as 3 opcoes salvas; fechar/reabrir e reload mantem
+  const tGen = new Tournament(3010, { nickname: "Portal", avatar: "🦊", level: 1 }, starterDeck());
+  tGen.startNextRound();
+  tGen.match.hand = [
+    { uid: 1001, unitId: "faisca", stars: 1 },
+    { uid: 1002, unitId: "faisca", stars: 1 },
+  ];
+  tGen.match.human.field = [{ uid: 1003, unitId: "faisca", stars: 1 }];
+  tGen.match.mergeHuman();
+  const genPortal = tGen.match.hand.find((u) => u.unitId === PORTAL_ID);
+  assert(!!genPortal, "fusao para 2 estrelas gera Portal na mao");
+  const genSaved = tGen.match.portalChoices.get(genPortal!.uid);
+  assert(!!genSaved && genSaved.length === 3, "Portal nasce com 3 opcoes sorteadas e salvas");
+  const genIdx = tGen.match.hand.findIndex((u) => u.uid === genPortal!.uid);
+  assert(tGen.match.openPortal(genIdx), "Portal gerado abre escolha");
+  const genFirst = [...tGen.match.portalOffer!.choices];
+  assert(sameChoices(genFirst, genSaved!), "abrir mostra as 3 opcoes sorteadas na geracao");
+  tGen.match.cancelPortal();
+  assert(tGen.match.openPortal(genIdx) && sameChoices(tGen.match.portalOffer!.choices, genFirst), "reabrir mantem as mesmas 3 opcoes");
+  tGen.match.cancelPortal();
+  const trGen = restoreTournamentState(JSON.parse(JSON.stringify(saveTournamentState(tGen))))!;
+  const genIdx2 = trGen.match.hand.findIndex((u) => u.uid === genPortal!.uid);
+  assert(genIdx2 >= 0 && trGen.match.openPortal(genIdx2), "Portal gerado reabre depois do reload");
+  assert(sameChoices(trGen.match.portalOffer!.choices, genFirst), "reload mantem as mesmas 3 opcoes do Portal");
+  trGen.match.cancelPortal();
+
+  // Descarte: +1 de ouro na rodada, some da mao; nao vale com escolha aberta nem para carta comum
+  assert(PORTAL_DISCARD_GOLD === 1, "descartar Portal da 1 de ouro");
+  const mDis = new Match(3011);
+  mDis.startRound();
+  mDis.gold = 5;
+  mDis.hand = [
+    { uid: 10, unitId: PORTAL_ID, stars: 1 },
+    { uid: 11, unitId: "faisca", stars: 1 },
+  ];
+  assert(!mDis.discardPortal(1), "descarte so vale para Portal");
+  assert(mDis.openPortal(0) && !mDis.discardPortal(0), "nao descarta com a escolha do Portal aberta");
+  mDis.cancelPortal();
+  assert(mDis.discardPortal(0), "descarta Portal da mao");
+  assert(mDis.gold === 6 && mDis.hand.length === 1 && mDis.hand[0].unitId === "faisca", "descartar da +1 de ouro e remove o Portal");
+  assert(!mDis.portalChoices.has(10), "descartar limpa as opcoes do Portal");
+
+  // Pendentes: entram em ordem ao abrir espaco, sobrevivem a reload e cada um guarda suas opcoes
+  const tPend = new Tournament(3012, { nickname: "Portal", avatar: "🦊", level: 1 }, starterDeck());
+  tPend.startNextRound();
+  tPend.match.gold = 100;
+  tPend.match.hand = ids11.map((id, k) => ({ uid: 1100 + k, unitId: id, stars: 1 as const }));
+  tPend.match.human.field = [
+    { uid: 1201, unitId: "faisca", stars: 1 },
+    { uid: 1202, unitId: "faisca", stars: 1 },
+  ];
+  tPend.match.shop = ["faisca", null, null, null, null];
+  assert(tPend.match.buy(0) && tPend.match.portalPending === 1, "Portal gerado com mao cheia fica pendente");
+  tPend.match.human.field.push(
+    { uid: 1203, unitId: "lobo", stars: 1 },
+    { uid: 1204, unitId: "lobo", stars: 1 },
+  );
+  tPend.match.shop = ["lobo", null, null, null, null];
+  assert(tPend.match.buy(0) && tPend.match.portalPending === 2, "segundo Portal pendente entra na fila");
+  assert(
+    tPend.match.hand.every((u) => u.unitId !== PORTAL_ID) && tPend.match.hand.length === HAND_SIZE,
+    "mao cheia mantem os Portais pendentes fora da mao",
+  );
+  const pend1 = { uid: tPend.match.pendingPortals[0].uid, choices: [...tPend.match.pendingPortals[0].choices] };
+  const pend2 = { uid: tPend.match.pendingPortals[1].uid, choices: [...tPend.match.pendingPortals[1].choices] };
+  assert(
+    pend1.uid !== pend2.uid && pend1.choices.length === 3 && pend2.choices.length === 3,
+    "cada Portal pendente guarda suas proprias opcoes",
+  );
+  const svPend = JSON.parse(JSON.stringify(saveTournamentState(tPend)));
+  const trPend = restoreTournamentState(svPend)!;
+  assert(!!trPend && trPend.match.portalPending === 2, "Portais pendentes sobrevivem ao reload");
+  assert(
+    trPend.match.pendingPortals.map((p) => p.uid).join(",") === `${pend1.uid},${pend2.uid}`,
+    "fila de pendentes mantem a ordem no reload",
+  );
+  assert(trPend.match.sell("hand", 0) && trPend.match.portalPending === 1, "abrir espaco faz um pendente entrar");
+  const entered1 = trPend.match.hand.find((u) => u.unitId === PORTAL_ID);
+  assert(!!entered1 && entered1.uid === pend1.uid, "primeiro pendente entra primeiro");
+  assert(sameChoices(trPend.match.portalChoices.get(pend1.uid) ?? [], pend1.choices), "opcoes do pendente valem ao entrar na mao");
+  assert(trPend.match.sell("hand", 0) && trPend.match.portalPending === 0, "segundo espaco faz o outro pendente entrar");
+  const portalsInHand = trPend.match.hand.filter((u) => u.unitId === PORTAL_ID);
+  assert(
+    portalsInHand.length === 2 && portalsInHand[0].uid === pend1.uid && portalsInHand[1].uid === pend2.uid,
+    "multiplos pendentes entram um por vez, em ordem",
+  );
+  assert(sameChoices(trPend.match.portalChoices.get(pend2.uid) ?? [], pend2.choices), "opcoes do segundo pendente valem ao entrar na mao");
+  // Save antigo so tinha a quantidade de pendentes (sem opcoes): migra para a fila.
+  const legacyPend: any = JSON.parse(JSON.stringify(svPend));
+  delete legacyPend.match.pendingPortals;
+  legacyPend.match.portalPending = 2;
+  const trLegacyPend = restoreTournamentState(legacyPend);
+  assert(!!trLegacyPend && trLegacyPend.match.portalPending === 2, "save antigo com portalPending numerico migra para a fila");
+  assert(
+    trLegacyPend!.match.sell("hand", 0) && trLegacyPend!.match.hand.filter((u) => u.unitId === PORTAL_ID).length === 1,
+    "pendente de save antigo entra ao abrir espaco"
+  );
+
+  // Escolha que completa trio funde na hora e gera novo Portal com opcoes proprias travadas
+  const mFuse = new Match(3013);
+  mFuse.startRound();
+  mFuse.hand = [{ uid: 20, unitId: PORTAL_ID, stars: 1 }];
+  assert(mFuse.openPortal(0), "Portal abre para escolha que funde");
+  const fusePick = mFuse.portalOffer!.choices[0];
+  mFuse.hand.push(
+    { uid: 21, unitId: fusePick, stars: 1 },
+    { uid: 22, unitId: fusePick, stars: 1 },
+  );
+  assert(mFuse.choosePortal(fusePick), "escolhe carta que completa trio");
+  assert(mFuse.hand.some((u) => u.unitId === fusePick && u.stars === 2), "escolha que completa trio funde na hora");
+  const newPortal = mFuse.hand.find((u) => u.unitId === PORTAL_ID);
+  assert(!!newPortal && newPortal.uid !== 20, "trio gera novo Portal com uid proprio");
+  const newChoices = mFuse.portalChoices.get(newPortal!.uid);
+  assert(!!newChoices && newChoices.length === 3, "novo Portal ja nasce com 3 opcoes travadas");
+  const newIdx = mFuse.hand.findIndex((u) => u.uid === newPortal!.uid);
+  assert(mFuse.openPortal(newIdx), "novo Portal abre escolha");
+  const newFirst = [...mFuse.portalOffer!.choices];
+  assert(sameChoices(newFirst, newChoices!), "novo Portal mostra as opcoes proprias");
+  mFuse.cancelPortal();
+  assert(mFuse.openPortal(newIdx) && sameChoices(mFuse.portalOffer!.choices, newFirst), "novo Portal mantem as opcoes ao reabrir");
+  mFuse.cancelPortal();
+
+  // Save antigo com Portal na mao sem opcoes salvas: mantem o Portal e sorteia uma vez ao abrir
+  const tOld = new Tournament(3014, { nickname: "Portal", avatar: "🦊", level: 1 }, starterDeck());
+  tOld.startNextRound();
+  tOld.match.hand = [{ uid: 900, unitId: PORTAL_ID, stars: 1 }];
+  const oldRaw: any = JSON.parse(JSON.stringify(saveTournamentState(tOld)));
+  delete oldRaw.match.portalChoices;
+  delete oldRaw.match.portalOffer;
+  delete oldRaw.match.pendingPortals;
+  delete oldRaw.match.portalPending;
+  const trOld = restoreTournamentState(oldRaw);
+  assert(!!trOld && trOld.match.hand.some((u) => u.uid === 900 && u.unitId === PORTAL_ID), "save antigo sem opcoes mantem o Portal");
+  assert(trOld!.match.openPortal(0), "Portal antigo abre sem opcoes salvas");
+  const oldFirst = [...trOld!.match.portalOffer!.choices];
+  assert(oldFirst.length === 3, "Portal antigo sorteia 3 opcoes ao abrir");
+  trOld!.match.cancelPortal();
+  assert(trOld!.match.openPortal(0) && sameChoices(trOld!.match.portalOffer!.choices, oldFirst), "Portal antigo trava as opcoes depois de abrir");
+  trOld!.match.cancelPortal();
+  const trOld2 = restoreTournamentState(JSON.parse(JSON.stringify(saveTournamentState(trOld!))))!;
+  assert(!!trOld2 && trOld2.match.openPortal(0) && sameChoices(trOld2.match.portalOffer!.choices, oldFirst), "opcoes sorteadas do Portal antigo persistem no reload");
+}
+console.log("v1.3.11 ok: Portal com opcoes travadas, descarte por 1 de ouro, pendentes em ordem e migracao");

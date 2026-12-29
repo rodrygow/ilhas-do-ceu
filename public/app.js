@@ -1130,6 +1130,7 @@ var REFRESH_COST = 1;
 var SHOP_CARD_COST = 3;
 var UPGRADE_BASE_COST = { 2: 4, 3: 6, 4: 8, 5: 10 };
 var PORTAL_ID = "portal";
+var PORTAL_DISCARD_GOLD = 1;
 var BOT_GOLD_CAP = 9;
 var BOT_GOLD_CAP_FROM_ROUND = 10;
 function sellGoldFor(stars) {
@@ -1193,9 +1194,12 @@ class Match {
   frozen = Array.from({ length: SHOP_SIZE }, () => false);
   playedThisRound = new Set;
   levelDraft = null;
-  portalPending = 0;
+  pendingPortals = [];
   portalOffer = null;
   portalChoices = new Map;
+  get portalPending() {
+    return this.pendingPortals.length;
+  }
   constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
@@ -1385,16 +1389,25 @@ class Match {
     return true;
   }
   flushPortals() {
-    while (this.portalPending > 0 && this.hand.length < HAND_SIZE) {
-      this.portalPending--;
-      this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
+    while (this.pendingPortals.length > 0 && this.hand.length < HAND_SIZE) {
+      const p = this.pendingPortals.shift();
+      if (!Number.isFinite(p.uid) || p.uid <= 0)
+        p.uid = this.nextUid++;
+      this.hand.push({ uid: p.uid, unitId: PORTAL_ID, stars: 1 });
+      if (p.choices.length > 0)
+        this.portalChoices.set(p.uid, [...p.choices]);
     }
   }
   grantPortal() {
-    if (this.hand.length < HAND_SIZE)
-      this.hand.push({ uid: this.nextUid++, unitId: PORTAL_ID, stars: 1 });
-    else
-      this.portalPending++;
+    const uid = this.nextUid++;
+    const choices = this.rollPortalChoices();
+    if (this.hand.length < HAND_SIZE) {
+      this.hand.push({ uid, unitId: PORTAL_ID, stars: 1 });
+      if (choices.length > 0)
+        this.portalChoices.set(uid, choices);
+    } else {
+      this.pendingPortals.push({ uid, choices });
+    }
   }
   mergeHuman() {
     let changed = true;
@@ -1437,6 +1450,18 @@ class Match {
       }
     }
     this.flushPortals();
+  }
+  discardPortal(handIndex) {
+    const inst = this.hand[handIndex];
+    if (!inst || inst.unitId !== PORTAL_ID)
+      return false;
+    if (this.portalOffer)
+      return false;
+    this.hand.splice(handIndex, 1);
+    this.portalChoices.delete(inst.uid);
+    this.gold += PORTAL_DISCARD_GOLD;
+    this.flushPortals();
+    return true;
   }
   sell(where, index) {
     const arr = where === "hand" ? this.hand : this.human.field;
@@ -2392,6 +2417,7 @@ function saveTournamentState(t) {
       frozen: [...t.match.frozen],
       levelDraft: t.match.levelDraft ? [...t.match.levelDraft] : null,
       portalPending: t.match.portalPending,
+      pendingPortals: t.match.pendingPortals.map((p) => ({ uid: p.uid, choices: [...p.choices] })),
       portalOffer: t.match.portalOffer ? { uid: t.match.portalOffer.uid, choices: [...t.match.portalOffer.choices] } : null,
       portalChoices: t.match.hand.filter((u) => u.unitId === PORTAL_ID).map((u) => ({ uid: u.uid, choices: [...t.match.portalChoices.get(u.uid) ?? []] })).filter((e) => e.choices.length > 0)
     },
@@ -2652,7 +2678,7 @@ function restoreTournamentState(raw) {
   t.match.upgradeDiscount = intIn(m.upgradeDiscount, 0, 99) ?? 0;
   t.match.upgradedThisRound = m.upgradedThisRound === true;
   t.match.frozen = Array.from({ length: SHOP_SIZE }, (_, i) => Array.isArray(m.frozen) && m.frozen[i] === true);
-  t.match.portalPending = intIn(m.portalPending, 0, 20) ?? 0;
+  t.match.pendingPortals = [];
   t.match.portalOffer = null;
   t.match.portalChoices = new Map;
   const portalInHand = (uid) => uid !== null && t.match.hand.some((u) => u.uid === uid && u.unitId === PORTAL_ID);
@@ -2687,6 +2713,22 @@ function restoreTournamentState(raw) {
       console.warn("[torneio] save migrado: oferta de Portal aberta era inválida e foi fechada");
     }
   }
+  if (Array.isArray(m.pendingPortals)) {
+    const seenPending = new Set;
+    for (const entry of m.pendingPortals.slice(0, 20)) {
+      if (!isObj(entry))
+        continue;
+      const uid = intIn(entry.uid, 1, 1e9);
+      if (uid === null || seenPending.has(uid) || portalInHand(uid))
+        continue;
+      seenPending.add(uid);
+      t.match.pendingPortals.push({ uid, choices: readChoices(entry.choices) });
+    }
+  } else {
+    const legacyPending = intIn(m.portalPending, 0, 20) ?? 0;
+    for (let i = 0;i < legacyPending; i++)
+      t.match.pendingPortals.push({ uid: 0, choices: [] });
+  }
   t.match.levelDraft = null;
   if (Array.isArray(m.levelDraft)) {
     const draft = [];
@@ -2704,11 +2746,18 @@ function restoreTournamentState(raw) {
   for (const e of t.entrants)
     for (const u of e.team)
       maxUid = Math.max(maxUid, u.uid);
+  for (const p of t.match.pendingPortals)
+    maxUid = Math.max(maxUid, p.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
+  for (const p of t.match.pendingPortals)
+    if (p.uid <= 0)
+      p.uid = t.match.nextUid++;
   t.match.flushPortals();
   for (const u of t.match.hand)
     maxUid = Math.max(maxUid, u.uid);
+  for (const p of t.match.pendingPortals)
+    maxUid = Math.max(maxUid, p.uid);
   t.match.nextUid = Math.max(t.match.nextUid, maxUid + 1);
   t.nextUid = Math.max(t.nextUid, maxUid + 1);
   t.rand = rng((seed ^ Math.imul(round * 2654435761 + t.groupRound + t.livesRound, 1)) >>> 0);
@@ -2717,7 +2766,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.10";
+var APP_VERSION = "1.3.11";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3561,6 +3610,7 @@ function handCardHtml(inst, i) {
       <div class="meta"><span class="lvl">Especial</span></div>
       <div class="item-desc">Use para escolher 1 entre 3 cartas elegíveis da partida.</div>
       <button class="btn tiny" data-act="use-portal" data-i="${i}">Usar Portal</button>
+      <button class="btn tiny" data-act="discard-portal" data-i="${i}" ${fighting ? "disabled" : ""} title="Descarta o Portal e soma 1 de ouro nesta rodada">Descartar por 1 de ouro</button>
     </div>`;
   }
   const def = UNIT_BY_ID[inst.unitId];
@@ -3660,7 +3710,7 @@ function helperHtml() {
         <li>O botão <b>Atualizar loja</b> troca as 5 cartas por outras, custa \uD83E\uDE99${REFRESH_COST} e não tem limite por rodada. Ele também descongela a loja. Use <b>Congelar</b> em um espaço da loja para guardar a carta (ou o espaço vendido/vazio) para a próxima rodada; slots congelados descongelam sozinhos no início da rodada seguinte.</li>
         <li>Arraste cartas da mão para o <b>campo</b> (6 espaços). Use ◀ ▶ ou arraste para reordenar os espaços. Atacam da esquerda para a direita.</li>
         <li>3 cópias iguais viram uma unidade com +1★. Fusão para ★★ dá um <b>Portal</b>; fusão para ★★★ dá um item: \uD83C\uDFAD <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</li>
-        <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal.</li>
+        <li>Use o <b>Portal</b> para escolher 1 entre 3 cartas elegíveis da partida. A carta entra na mão e funde na hora se completar trio. Fechar a escolha não consome o Portal. As 3 opções ficam travadas ao gerar o Portal: fechar, reabrir ou recarregar a página mostra as mesmas opções. Dá para descartar o Portal por \uD83E\uDE991 de ouro, menos durante o combate. Sem espaço na mão, o Portal fica pendente e entra sozinho quando abrir espaço.</li>
         <li>Arraste o item para uma unidade do campo para equipar.</li>
         <li>Venda cartas por \uD83E\uDE99${sellGoldFor(1)} (★), \uD83E\uDE99${sellGoldFor(2)} (★★) ou \uD83E\uDE99${sellGoldFor(3)} (★★★).</li>
         <li><b>Sinergias</b>: cada carta tem <b>classe</b> e <b>raça</b>. 2 ou 4 unidades da mesma classe ou da mesma raça no campo dão bônus. A <b>Lâmina de Aluguel</b> é neutra: não conta para sinergia.</li>
@@ -3754,7 +3804,7 @@ function recruitHtml() {
         </div>
       </section>
       <section class="panel">
-        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">\uD83C\uDF00 Portal pendente (${match.portalPending}) — libere espaço</span>` : ""}</h2>
+        <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">\uD83C\uDF00 Portal pendente x${match.portalPending} — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
       </section>
       <section class="panel">
@@ -4552,6 +4602,18 @@ document.addEventListener("click", (ev) => {
       gameMsg = "";
       sel = null;
       commit();
+      break;
+    case "discard-portal":
+      if (fighting || view !== "recruit") {
+        render();
+        break;
+      }
+      if (match.discardPortal(i)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else
+        render();
       break;
     case "sell-hand":
       if (match.sell("hand", i)) {

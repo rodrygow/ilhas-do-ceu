@@ -320,6 +320,7 @@ function adminStats(all: Record<string, StoredAccount>, ghosts: Record<string, S
     xp: 0,
     tournaments: 0,
     champions: 0,
+    wins: 0,
     boosters: 0,
     cardsOwned: 0,
     matches: 0,
@@ -333,7 +334,9 @@ function adminStats(all: Record<string, StoredAccount>, ghosts: Record<string, S
     totals.coins += a.coins;
     totals.xp += a.xp;
     totals.tournaments += a.tournaments;
-    totals.champions += a.wins;
+    // champions = títulos (1º lugar no histórico); wins = vitórias top 4 do perfil.
+    totals.champions += (a.history ?? []).filter((h) => h.champion).length;
+    totals.wins += a.wins;
     totals.boosters += a.boostersOpened ?? 0;
     totals.matches += (a.history ?? []).length;
     totals.maxLevel = Math.max(totals.maxLevel, a.level);
@@ -808,4 +811,4 @@ console.log(`Versao ${APP_VERSION} | dados: ${dbEnabled ? "Postgres (DATABASE_UR
 console.log(`Prototipo em http://${HOST}:${PORT}`);
 console.log(`Painel de administracao: http://${HOST}:${PORT}/admin`);
 if (!process.env.ADMIN_KEY) console.log(`Chave de administracao (data/admin-key.txt): ${ADMIN_KEY}`);
-console.log(`Custo do booster: ${BOOSTER_COST} moedas | recompensa media: ${coinReward({ groupWins: 2, groupDraws: 1, qualified: true, livesWins: 1, champion: false })} moedas por torneio`);
+console.log(`Custo do booster: ${BOOSTER_COST} moedas | recompensa media: ${coinReward(5)} moedas por torneio`);

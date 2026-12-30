@@ -538,11 +538,11 @@ export class Tournament {
   }
 
   humanXp(): number {
-    return xpReward(this.humanSummary());
+    return xpReward(this.placement);
   }
 
   humanCoins(): number {
-    return coinReward(this.humanSummary());
+    return coinReward(this.placement);
   }
 }
 

@@ -1243,6 +1243,12 @@ function avatarArtValue(id) {
 }
 
 // src/game.ts
+function fightNeedsItemReminder(m) {
+  return m.items.length > 0;
+}
+function playNeedsConfirm(hasSavedRun) {
+  return hasSavedRun;
+}
 var START_HEARTS = 25;
 var FIELD_SIZE = 6;
 var HAND_SIZE = 7;
@@ -1749,19 +1755,52 @@ class Match {
     this.hand.push(inst);
     return true;
   }
-  equipItem(itemIdx, fieldIdx) {
+  equipBlockerReason(itemIdx, fieldIdx) {
     const itemId = this.items[itemIdx];
     const inst = this.human.field[fieldIdx];
-    if (!itemId || !inst)
+    if (!itemId)
+      return "Esse item não está mais na bandeja.";
+    if (!inst)
+      return "Escolha uma unidade do campo para equipar.";
+    const it = ITEM_BY_ID[itemId];
+    const def = UNIT_BY_ID[inst.unitId];
+    if (!it || !def)
+      return "Item ou unidade inválidos.";
+    if (!canEquip(itemId, inst.unitId)) {
+      return `${it.name} só funciona em unidades ${CLASS_BY_ID[it.onlyClass].name}.`;
+    }
+    if ((inst.items ?? []).includes(itemId)) {
+      return `${def.name} já usa ${it.name}. Cada unidade aceita um item de cada tipo.`;
+    }
+    return null;
+  }
+  equipItem(itemIdx, fieldIdx) {
+    if (this.equipBlockerReason(itemIdx, fieldIdx) !== null)
       return false;
-    if (!canEquip(itemId, inst.unitId))
-      return false;
-    const owned = inst.items ?? [];
-    if (owned.includes(itemId))
-      return false;
-    inst.items = [...owned, itemId];
+    const itemId = this.items[itemIdx];
+    const inst = this.human.field[fieldIdx];
+    inst.items = [...inst.items ?? [], itemId];
     this.items.splice(itemIdx, 1);
     return true;
+  }
+  autoEquipItems() {
+    let equipped = 0;
+    let guard = 0;
+    while (this.items.length > 0 && guard++ < 40) {
+      let done = false;
+      for (let ii = 0;ii < this.items.length && !done; ii++) {
+        for (let fi = 0;fi < this.human.field.length; fi++) {
+          if (this.equipItem(ii, fi)) {
+            equipped++;
+            done = true;
+            break;
+          }
+        }
+      }
+      if (!done)
+        break;
+    }
+    return equipped;
   }
   botTeam(fav, base = [], econ = { level: 1, discount: 0 }) {
     return botTeamFor(this.round, fav, base, this.rand, () => this.nextUid++, this.rules, null, econ);
@@ -1984,11 +2023,49 @@ function levelProgress(xp) {
   const next = xpForLevel(level + 1);
   return { level, cur: Math.max(0, xp - base), need: Math.max(1, next - base) };
 }
-function xpReward(s) {
-  return 20 + s.groupWins * 10 + s.groupDraws * 5 + (s.qualified ? 40 : 0) + s.livesWins * 15 + (s.champion ? 100 : 0);
+function xpReward(placement) {
+  const p = Math.max(1, Math.min(16, Math.floor(Number(placement)) || 16));
+  if (p === 1)
+    return 200;
+  if (p === 2)
+    return 170;
+  if (p === 3)
+    return 150;
+  if (p === 4)
+    return 130;
+  if (p === 5)
+    return 110;
+  if (p === 6)
+    return 95;
+  if (p === 7)
+    return 85;
+  if (p === 8)
+    return 75;
+  if (p <= 12)
+    return 50;
+  return 30;
 }
-function coinReward(s) {
-  return 50 + s.groupWins * 10 + (s.qualified ? 25 : 0) + s.livesWins * 20 + (s.champion ? 200 : 0);
+function coinReward(placement) {
+  const p = Math.max(1, Math.min(16, Math.floor(Number(placement)) || 16));
+  if (p === 1)
+    return 300;
+  if (p === 2)
+    return 260;
+  if (p === 3)
+    return 230;
+  if (p === 4)
+    return 200;
+  if (p === 5)
+    return 170;
+  if (p === 6)
+    return 150;
+  if (p === 7)
+    return 130;
+  if (p === 8)
+    return 115;
+  if (p <= 12)
+    return 80;
+  return 50;
 }
 var BOOSTER_COST = 150;
 function validateUsername(u) {
@@ -2537,10 +2614,10 @@ class Tournament {
     };
   }
   humanXp() {
-    return xpReward(this.humanSummary());
+    return xpReward(this.placement);
   }
   humanCoins() {
-    return coinReward(this.humanSummary());
+    return coinReward(this.placement);
   }
 }
 function copyUnits(list) {
@@ -3005,7 +3082,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.15";
+var APP_VERSION = "1.3.16";
 
 // src/main.ts
 var root = document.getElementById("app");
@@ -3040,11 +3117,46 @@ var loadStage = "loading";
 var loadTimer = null;
 var ghostLoading = false;
 var savedRun = null;
+var runLoadDone = false;
+var runSynced = false;
 var runToken = 0;
 var runSave = "idle";
 var fighting = false;
 var saveChain = Promise.resolve();
 var savePending = false;
+var confirmPlay = false;
+var remindItems = false;
+var itemOpenIdx = null;
+var itemMsg = "";
+var RUN_CACHE_KEY = "ilhas_run_cache_v1";
+function runCacheKey(username) {
+  return `${RUN_CACHE_KEY}:${username}`;
+}
+function cacheSavedRun(username, run) {
+  if (!username)
+    return;
+  try {
+    if (run && run.state)
+      localStorage.setItem(runCacheKey(username), JSON.stringify(run));
+    else
+      localStorage.removeItem(runCacheKey(username));
+  } catch {}
+}
+function readCachedRun(username) {
+  if (!username)
+    return null;
+  try {
+    const raw = localStorage.getItem(runCacheKey(username));
+    if (!raw)
+      return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !parsed.state || typeof parsed.state !== "object")
+      return null;
+    return { v: typeof parsed.v === "string" ? parsed.v : "?", at: Number(parsed.at) || 0, state: parsed.state };
+  } catch {
+    return null;
+  }
+}
 function esc(s) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
@@ -3244,6 +3356,15 @@ function brandHtml() {
 function homeHtml() {
   const a = account;
   const prog = levelProgress(a.xp);
+  const hasSaved = !!(savedRun && savedRun.state);
+  const confirmOverwrite = confirmPlay ? `<div class="overlay"><div class="overlay-card item-modal confirm-modal">
+        <h2>Começar um torneio novo?</h2>
+        <p>${hasSaved ? "Você tem um torneio salvo. Jogar agora apaga o torneio salvo e começa outro." : "Ainda estou verificando se existe um torneio salvo no servidor. Jogar agora pode apagar esse torneio."}</p>
+        <div class="actions">
+          <button class="btn primary" data-act="confirm-play">Sobrescrever e jogar</button>
+          <button class="btn" data-act="cancel-play">Cancelar</button>
+        </div>
+      </div></div>` : "";
   const draft = profileDraft ?? { nickname: a.nickname, avatar: a.avatar };
   const avatars = avatarChoices().map((av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${avatarHtml(av)}</button>`).join("");
   const deckErr = validateDeck(a.deck, a.collection);
@@ -3267,7 +3388,7 @@ function homeHtml() {
         <div class="xpbar"><i style="width:${Math.min(100, prog.cur / prog.need * 100)}%"></i></div>
         <div class="muted">${prog.cur} / ${prog.need} XP para o nível ${prog.level + 1}</div>
         <div class="stats-row">
-          <div class="stat"><b>${a.wins}</b><span>títulos</span></div>
+          <div class="stat"><b>${a.wins}</b><span>vitórias (top 4)</span></div>
           <div class="stat"><b>${a.tournaments}</b><span>torneios</span></div>
           <div class="stat"><b>${a.coins}</b><span>moedas</span></div>
         </div>
@@ -3312,7 +3433,7 @@ function homeHtml() {
     <section class="panel">
       ${rulesHtml()}
     </section>
-  </div>`;
+  </div>${confirmOverwrite}`;
 }
 function enterAccount(acc, pin) {
   account = acc;
@@ -3328,7 +3449,10 @@ function enterAccount(acc, pin) {
   collMsg = "";
   boosterReveal = null;
   deckDraft = null;
-  savedRun = null;
+  confirmPlay = false;
+  savedRun = readCachedRun(acc.username);
+  runLoadDone = false;
+  runSynced = false;
   screen = "home";
   render();
   loadSavedRun();
@@ -3413,6 +3537,8 @@ function logout() {
   sessionPin = "";
   tour = null;
   savedRun = null;
+  runLoadDone = false;
+  runSynced = false;
   runToken++;
   runSave = "idle";
   savePending = false;
@@ -3438,6 +3564,18 @@ function play() {
     render();
     return;
   }
+  if (playNeedsConfirm(!!(savedRun && savedRun.state)) || !runLoadDone) {
+    confirmPlay = true;
+    screen = "home";
+    render();
+    return;
+  }
+  startNewRun();
+}
+function startNewRun() {
+  if (!account)
+    return;
+  confirmPlay = false;
   stopTimer();
   if (loadTimer !== null) {
     clearTimeout(loadTimer);
@@ -3446,6 +3584,9 @@ function play() {
   runToken++;
   savePending = false;
   savedRun = null;
+  runLoadDone = true;
+  runSynced = false;
+  cacheSavedRun(account.username, null);
   const clearUser = account.username;
   const clearPin = sessionPin;
   saveChain = saveChain.then(() => api("/api/tournament/save", { username: clearUser, pin: clearPin, state: null })).then(() => {
@@ -3506,21 +3647,27 @@ async function loadSavedRun() {
     return;
   if (!res.ok) {
     console.error(`[torneio] não foi possível carregar o save (status ${res.status}): ${String(res.data.error ?? "sem resposta do servidor")}`);
+    return;
   }
-  const run = res.ok ? res.data.run : null;
+  const run = res.data.run;
   if (run && run.state && run.v && run.v !== APP_VERSION) {
     console.warn(`[torneio] save da versão ${run.v} será migrado para ${APP_VERSION}`);
   }
   savedRun = run && run.state ? { v: run.v ?? "?", at: run.at ?? 0, state: run.state } : null;
+  cacheSavedRun(acc.username, savedRun);
+  runLoadDone = true;
+  runSynced = true;
   if (screen === "home")
     render();
 }
 function clearSavedRun() {
   savedRun = null;
+  runSynced = false;
   if (!account)
     return;
   const acc = account;
   const pin = sessionPin;
+  cacheSavedRun(acc.username, null);
   api("/api/tournament/save", { username: acc.username, pin, state: null });
 }
 function savePillText() {
@@ -3567,6 +3714,8 @@ function persistRun() {
       return;
     if (res.ok) {
       savedRun = { v: APP_VERSION, at: Date.now(), state };
+      cacheSavedRun(account.username, savedRun);
+      runSynced = true;
       runSave = savePending ? "saving" : "saved";
     } else {
       savedRun = null;
@@ -3634,9 +3783,30 @@ function abandonRun() {
   screen = "home";
   render();
 }
-function continueTournament() {
+async function continueTournament() {
   if (!account)
     return;
+  const acc = account;
+  if (savedRun && !runSynced) {
+    const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
+    if (account !== acc)
+      return;
+    if (res.ok) {
+      const serverRun = res.data.run;
+      if (serverRun && serverRun.state) {
+        savedRun = { v: serverRun.v ?? "?", at: serverRun.at ?? 0, state: serverRun.state };
+        cacheSavedRun(acc.username, savedRun);
+        runSynced = true;
+      } else {
+        runSynced = false;
+      }
+      runLoadDone = true;
+    } else {
+      console.error(`[torneio] não foi possível confirmar o save (status ${res.status}); usando cache local sem sobrescrever`);
+    }
+    if (screen === "home")
+      render();
+  }
   const run = savedRun && savedRun.state ? savedRun : null;
   const t = run ? restoreTournamentState(run.state) : null;
   if (!t || t.finished) {
@@ -3669,7 +3839,8 @@ function continueTournament() {
   view = t.resolved ? "result" : "recruit";
   screen = "game";
   render();
-  persistRun();
+  if (runSynced)
+    persistRun();
   if (!t.resolved)
     loadGhost();
 }
@@ -3926,18 +4097,62 @@ function handHtml() {
   }
   return cards.join("");
 }
-function itemsHtml() {
+function itemsTrayHtml() {
   if (match.items.length === 0) {
-    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</div>`;
+    return `<section class="panel items-tray empty-tray">
+      <span class="tray-title">Itens</span>
+      <span class="muted">Sem itens. Funda 3 cópias ★★★ e ganhe uma Máscara (Sombra) ou um Bônus.</span>
+    </section>`;
   }
-  return match.items.map((id, i) => {
+  const chips = match.items.map((id, i) => {
     const it = ITEM_BY_ID[id];
     const selCls = sel?.kind === "item" && sel.index === i ? " selected" : "";
-    return `<div class="item-card draggable${selCls}" draggable="true" data-drag="item" data-i="${i}" data-act="pick-item">
-        <div class="item-top"><span class="item-icon">${it.icon}</span><b>${it.name}</b></div>
-        <div class="item-desc">${it.desc}</div>
-      </div>`;
+    return `<button type="button" class="btn tray-item draggable${selCls}" draggable="true" data-drag="item" data-i="${i}" data-act="pick-item">
+        <span class="item-icon">${it.icon}</span>${esc(it.name)}
+      </button>`;
   }).join("");
+  return `<section class="panel items-tray">
+    <span class="tray-title">Itens (${match.items.length}) — toque para ver e equipar</span>
+    <div class="tray-items">${chips}</div>
+  </section>`;
+}
+function itemModalHtml() {
+  const i = itemOpenIdx;
+  if (i === null)
+    return "";
+  const id = match.items[i];
+  const it = id ? ITEM_BY_ID[id] : null;
+  if (!it)
+    return "";
+  const options = match.human.field.map((inst, fi) => {
+    const def = UNIT_BY_ID[inst.unitId];
+    const blocked = match.items[i] ? match.equipBlockerReason(i, fi) : null;
+    const meta = `${def.name}${(inst.items ?? []).length ? ` · ${itemChips(inst.items ?? [])}` : ""}`;
+    return `<button type="button" class="btn modal-equip-btn" data-act="equip-modal-item" data-i="${fi}" ${blocked ? "disabled" : ""}>
+        Equipar em ${esc(def.name)} <span class="muted">${blocked ? esc(blocked) : meta}</span>
+      </button>`;
+  }).join("");
+  return `<div class="overlay"><div class="overlay-card item-modal">
+    <h2><span class="item-icon">${it.icon}</span> ${esc(it.name)}</h2>
+    <p class="item-modal-desc">${esc(it.desc)}</p>
+    <p class="item-modal-hint">Escolha a unidade do campo. Também dá para arrastar o item direto para a carta.</p>
+    ${itemMsg ? `<div class="msg err item-modal-msg">${esc(itemMsg)}</div>` : ""}
+    ${match.human.field.length ? `<div class="modal-equip-list">${options}</div>` : `<p class="muted">Coloque uma unidade no campo para equipar este item.</p>`}
+    <div class="actions"><button class="btn" data-act="close-item-modal">Fechar</button></div>
+  </div></div>`;
+}
+function fightReminderHtml() {
+  const n = match.items.length;
+  const names = match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ");
+  return `<div class="overlay"><div class="overlay-card item-modal confirm-modal">
+    <h2>Você tem ${n} ${n === 1 ? "item" : "itens"} sem equipar</h2>
+    <p>Itens na bandeja: <b>${esc(names)}</b>. Itens não equipados não ajudam no combate.</p>
+    <div class="actions">
+      <button class="btn primary" data-act="reminder-equip">Equipar agora</button>
+      <button class="btn" data-act="reminder-fight">Lutar mesmo assim</button>
+      <button class="btn" data-act="reminder-cancel">Voltar</button>
+    </div>
+  </div></div>`;
 }
 function synergyHtml() {
   const syn = synergyPanelFor(match.human.field, match.rules);
@@ -4066,8 +4281,11 @@ function recruitHtml() {
   const upgTxt = maxLvl ? "Loja no nível máximo" : `Subir loja ${iconHtml("ouro")}${upgCost}${match.upgradeDiscount > 0 ? ` (base ${iconHtml("ouro")}${UPGRADE_BASE_COST[match.shopLevel() + 1]} - desconto ${iconHtml("ouro")}${match.upgradeDiscount})` : ""}`;
   return `${headerHtml()}
   ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
+  ${itemOpenIdx !== null ? itemModalHtml() : ""}
+  ${remindItems ? fightReminderHtml() : ""}
   <div class="layout">
     <main>
+      ${itemsTrayHtml()}
       <section class="panel">
         ${opponentBarHtml()}
         <h2>Loja <small>Loja Nv ${match.shopLevel()} · cartas até Nv ${match.shopLevel()} · cada carta custa ${iconHtml("ouro")}${SHOP_CARD_COST} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
@@ -4093,10 +4311,6 @@ function recruitHtml() {
       <section class="panel">
         <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">${iconHtml("portal")} Portal pendente x${match.portalPending} — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
-      </section>
-      <section class="panel">
-        <h2>Itens <small>arraste para uma unidade do campo, ou toque no item e depois na unidade</small></h2>
-        <div class="items-row">${itemsHtml()}</div>
       </section>
     </main>
     ${helperHtml()}
@@ -4285,6 +4499,7 @@ function endHtml() {
       <h1>${title}</h1>
       <p>${sub}</p>
       ${champion && !champion.human ? `<p>Campeão: ${avatarHtml(champion.avatar)} <b>${esc(champion.name)}</b></p>` : ""}
+      ${!champion && place <= 4 ? `<p class="xp-gain">Top 4 do torneio: conta como vitória no seu perfil.</p>` : ""}
       ${xpText ? `<p class="xp-gain">${xpText}</p>` : ""}
       ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">${iconHtml("ouro")} +${coinsGained} moedas para a loja de boosters</p>` : ""}
       <div class="diary">${summary}</div>
@@ -4645,6 +4860,18 @@ function finishBattle() {
     logEl.classList.add("done");
   showResult();
 }
+function tryFight() {
+  if (view !== "recruit" || !tour || tour.finished || ghostLoading || fighting)
+    return;
+  if (match.levelDraft || match.portalOffer)
+    return;
+  if (fightNeedsItemReminder(match)) {
+    remindItems = true;
+    render();
+    return;
+  }
+  startFight();
+}
 async function startFight() {
   if (view !== "recruit" || !tour || tour.finished || ghostLoading || fighting)
     return;
@@ -4764,6 +4991,57 @@ document.addEventListener("click", (ev) => {
       break;
     case "play":
       play();
+      break;
+    case "confirm-play":
+      startNewRun();
+      break;
+    case "cancel-play":
+      confirmPlay = false;
+      render();
+      break;
+    case "close-item-modal":
+      itemOpenIdx = null;
+      itemMsg = "";
+      sel = null;
+      render();
+      break;
+    case "equip-modal-item": {
+      if (itemOpenIdx === null)
+        break;
+      const blocked = match.items[itemOpenIdx] ? match.equipBlockerReason(itemOpenIdx, i) : "Esse item não está mais na bandeja.";
+      if (!blocked && match.equipItem(itemOpenIdx, i)) {
+        itemOpenIdx = null;
+        itemMsg = "";
+        sel = null;
+        gameMsg = "";
+        commit();
+      } else {
+        itemMsg = blocked ?? "Não foi possível equipar o item.";
+        render();
+      }
+      break;
+    }
+    case "reminder-equip": {
+      remindItems = false;
+      const n = match.autoEquipItems();
+      if (match.items.length > 0) {
+        const left = match.items.length;
+        gameMsg = `Equipei ${n} ${n === 1 ? "item" : "itens"}. Sobraram ${left} ${left === 1 ? "item sem unidade compatível" : "itens sem unidade compatível"} no campo: ${match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ")}.`;
+        commit();
+        break;
+      }
+      gameMsg = "";
+      commit();
+      startFight();
+      break;
+    }
+    case "reminder-fight":
+      remindItems = false;
+      startFight();
+      break;
+    case "reminder-cancel":
+      remindItems = false;
+      render();
       break;
     case "continue-run":
       continueTournament();
@@ -4986,9 +5264,13 @@ document.addEventListener("click", (ev) => {
           changed = match.moveFieldToSlot(sel.index, i);
         sel = null;
       } else if (sel?.kind === "item") {
-        if (match.equipItem(sel.index, i)) {
+        const blocked = match.items[sel.index] ? match.equipBlockerReason(sel.index, i) : "Esse item não está mais na bandeja.";
+        if (!blocked && match.equipItem(sel.index, i)) {
+          gameMsg = "";
           sel = null;
           changed = true;
+        } else {
+          gameMsg = blocked ?? "Não foi possível equipar o item.";
         }
       } else {
         sel = { kind: "field", index: i };
@@ -5015,15 +5297,23 @@ document.addEventListener("click", (ev) => {
       break;
     }
     case "pick-item": {
-      if (sel?.kind === "item" && sel.index === i)
+      if (itemOpenIdx === i) {
+        itemOpenIdx = null;
+        itemMsg = "";
         sel = null;
-      else
+      } else if (match.items[i]) {
+        itemOpenIdx = i;
+        itemMsg = "";
         sel = { kind: "item", index: i };
+      } else {
+        itemOpenIdx = null;
+        sel = null;
+      }
       render();
       break;
     }
     case "fight":
-      startFight();
+      tryFight();
       break;
     case "retry-save":
       if (saveState === "error")
@@ -5136,8 +5426,13 @@ document.addEventListener("drop", (ev) => {
       match.moveHandToField(d.index, index);
     else if (d.kind === "field")
       match.moveFieldToSlot(d.index, index);
-    else if (d.kind === "item")
-      match.equipItem(d.index, index);
+    else if (d.kind === "item") {
+      const blocked = match.items[d.index] ? match.equipBlockerReason(d.index, index) : "Esse item não está mais na bandeja.";
+      if (!blocked && match.equipItem(d.index, index))
+        gameMsg = "";
+      else
+        gameMsg = blocked ?? "Não foi possível equipar o item.";
+    }
   } else if (zone.dataset.drop === "hand") {
     if (d.kind === "field")
       match.moveFieldToHand(d.index);
@@ -5161,6 +5456,9 @@ async function boot() {
         if (res.ok) {
           account = res.data;
           sessionPin = saved.pin;
+          savedRun = readCachedRun(account.username);
+          runLoadDone = false;
+          runSynced = false;
           screen = "home";
           render();
           loadSavedRun();

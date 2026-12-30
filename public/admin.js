@@ -175,7 +175,8 @@
       statCard(t.newToday, "novas hoje") +
       statCard(t.newWeek, "novas na semana") +
       statCard(t.tournaments, "torneios") +
-      statCard(t.champions, "títulos") +
+      statCard(t.champions, "campeões (1º)") +
+      statCard(t.wins || 0, "vitórias (top 4)") +
       statCard(t.boosters, "boosters abertos") +
       statCard(t.teamsSaved, "times salvos (online)") +
       statCard(t.matches, "partidas no histórico") +
@@ -188,7 +189,7 @@
       '<h2>Fragmentos e raridades</h2><div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Raridade</th><th>Cartas no jogo</th><th>Fragmentos por repetida</th><th>Fragmentos em circulação</th></tr></thead><tbody>' +
       cardsHtml + "</tbody></table></div>" +
       '<div class="adm-grid">' +
-      '<section><h2>Top jogadores</h2><div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>#</th><th>Apelido</th><th>Usuário</th><th>Nv</th><th>XP</th><th>Títulos/Torneios</th><th>Moedas</th><th>Boosters</th></tr></thead><tbody>' +
+      '<section><h2>Top jogadores</h2><div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>#</th><th>Apelido</th><th>Usuário</th><th>Nv</th><th>XP</th><th>Vitórias (top 4)/Torneios</th><th>Moedas</th><th>Boosters</th></tr></thead><tbody>' +
       (topRows || '<tr><td colspan="8">Sem contas ainda.</td></tr>') + "</tbody></table></div></section>" +
       '<section><h2>Contas recentes</h2><div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Apelido</th><th>Usuário</th><th>Nv</th><th>Criada</th><th>Último acesso</th></tr></thead><tbody>' +
       (recentAcc || '<tr><td colspan="5">Sem contas ainda.</td></tr>') + "</tbody></table></div></section>" +
@@ -203,7 +204,7 @@
       '<section class="panel" style="margin-top:16px"><h2>Jogadores <small>buscar e ver dados</small></h2>' +
       '<div class="adm-key-row"><div class="field"><label for="adm-q">Buscar por usuário ou apelido</label><input id="adm-q" maxlength="32" value="' + esc(query) + '"></div>' +
       '<button class="btn" id="adm-search">Buscar</button></div>' +
-      '<div class="adm-table-wrap" style="margin-top:10px"><table class="adm-table"><thead><tr><th>Apelido</th><th>Usuário</th><th>Nv</th><th>XP</th><th>Títulos/Torneios</th><th>Moedas</th><th>Boosters</th><th>Cartas</th><th>Criada</th><th>Último acesso</th></tr></thead><tbody>' +
+      '<div class="adm-table-wrap" style="margin-top:10px"><table class="adm-table"><thead><tr><th>Apelido</th><th>Usuário</th><th>Nv</th><th>XP</th><th>Vitórias (top 4)/Torneios</th><th>Moedas</th><th>Boosters</th><th>Cartas</th><th>Criada</th><th>Último acesso</th></tr></thead><tbody>' +
       (playerRows || '<tr><td colspan="10">Nenhum jogador encontrado.</td></tr>') + "</tbody></table></div></section>";
     document.getElementById("adm-refresh").addEventListener("click", refresh);
     document.getElementById("adm-out").addEventListener("click", function () {

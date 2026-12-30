@@ -3,6 +3,8 @@
 import { TOKEN_IDS, UNITS, UNIT_BY_ID } from "./catalog";
 import {
   CLASSES,
+  CLASS_BY_ID,
+  ITEM_BY_ID,
   ITEMS,
   canEquip,
   itemRewardFor,
@@ -33,6 +35,16 @@ export interface Player {
   favClass?: ClassId; // classe que o robô tenta juntar
   botLevel?: number; // nível da loja do robô (mesma economia manual)
   botDiscount?: number; // desconto do próximo upgrade do robô
+}
+
+// Lembrete ao clicar Lutar: existe item na bandeja sem equipar.
+export function fightNeedsItemReminder(m: Match): boolean {
+  return m.items.length > 0;
+}
+
+// Jogar com torneio salvo existente pede confirmação antes de sobrescrever.
+export function playNeedsConfirm(hasSavedRun: boolean): boolean {
+  return hasSavedRun;
 }
 
 export interface RoundOutcome {
@@ -610,17 +622,52 @@ export class Match {
     return true;
   }
 
-  // Equipar item em uma unidade do campo. Máscara só serve em Ladina.
-  equipItem(itemIdx: number, fieldIdx: number): boolean {
+  // Motivo visível quando um item não pode ser equipado na unidade (null = pode).
+  equipBlockerReason(itemIdx: number, fieldIdx: number): string | null {
     const itemId = this.items[itemIdx];
     const inst = this.human.field[fieldIdx];
-    if (!itemId || !inst) return false;
-    if (!canEquip(itemId, inst.unitId)) return false;
-    const owned = inst.items ?? [];
-    if (owned.includes(itemId)) return false;
-    inst.items = [...owned, itemId];
+    if (!itemId) return "Esse item não está mais na bandeja.";
+    if (!inst) return "Escolha uma unidade do campo para equipar.";
+    const it = ITEM_BY_ID[itemId];
+    const def = UNIT_BY_ID[inst.unitId];
+    if (!it || !def) return "Item ou unidade inválidos.";
+    if (!canEquip(itemId, inst.unitId)) {
+      return `${it.name} só funciona em unidades ${CLASS_BY_ID[it.onlyClass!].name}.`;
+    }
+    if ((inst.items ?? []).includes(itemId)) {
+      return `${def.name} já usa ${it.name}. Cada unidade aceita um item de cada tipo.`;
+    }
+    return null;
+  }
+
+  // Equipar item em uma unidade do campo. Máscara só serve em Sombra.
+  equipItem(itemIdx: number, fieldIdx: number): boolean {
+    if (this.equipBlockerReason(itemIdx, fieldIdx) !== null) return false;
+    const itemId = this.items[itemIdx]!;
+    const inst = this.human.field[fieldIdx]!;
+    inst.items = [...(inst.items ?? []), itemId];
     this.items.splice(itemIdx, 1);
     return true;
+  }
+
+  // Equipa o máximo possível dos itens da bandeja no primeiro aliado elegível.
+  autoEquipItems(): number {
+    let equipped = 0;
+    let guard = 0;
+    while (this.items.length > 0 && guard++ < 40) {
+      let done = false;
+      for (let ii = 0; ii < this.items.length && !done; ii++) {
+        for (let fi = 0; fi < this.human.field.length; fi++) {
+          if (this.equipItem(ii, fi)) {
+            equipped++;
+            done = true;
+            break;
+          }
+        }
+      }
+      if (!done) break;
+    }
+    return equipped;
   }
 
   // Time de robô: guarda o time das rodadas anteriores, gasta o ouro do round

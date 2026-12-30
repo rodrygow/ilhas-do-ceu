@@ -29,7 +29,7 @@ import {
 } from "./core";
 import { HEROES, UNITS, UNIT_BY_ID } from "./catalog";
 import { AVATAR_ART_IDS, NAV_ICONS, UNIT_ART, avatarArtFile, avatarArtValue } from "./art";
-import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, UPGRADE_BASE_COST, goldForRound, sellGoldFor } from "./game";
+import { FIELD_SIZE, HAND_SIZE, Match, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, UPGRADE_BASE_COST, fightNeedsItemReminder, goldForRound, playNeedsConfirm, sellGoldFor } from "./game";
 import {
   AVATARS,
   BOOSTER_COST,
@@ -121,11 +121,50 @@ let loadStage: "loading" | "ready" = "loading";
 let loadTimer: number | null = null;
 let ghostLoading = false; // buscando o time salvo de outro jogador para a rodada
 let savedRun: { v: string; at: number; state: SavedTournamentState } | null = null;
+let runLoadDone = false; // já consultou o servidor sobre o save
+let runSynced = false; // savedRun atual foi confirmado/gravado no servidor
 let runToken = 0; // identifica o torneio atual (evita salvar torneio antigo)
 let runSave: "idle" | "saving" | "saved" | "error" = "idle";
 let fighting = false; // trava o botão Lutar (evita clique duplo)
 let saveChain: Promise<void> = Promise.resolve(); // fila de saves do torneio
 let savePending = false;
+let confirmPlay = false; // aviso: Jogar com torneio salvo sobrescreve
+let remindItems = false; // aviso: Lutar com item sem equipar
+let itemOpenIdx: number | null = null; // modal de item aberto
+let itemMsg = ""; // motivo visível no modal de item
+
+const RUN_CACHE_KEY = "ilhas_run_cache_v1";
+
+// Cache local do torneio salvo: a home mostra "Continuar torneio" na hora,
+// antes da resposta do servidor; o servidor continua sendo a fonte final.
+type CachedRun = { v: string; at: number; state: SavedTournamentState };
+
+function runCacheKey(username: string): string {
+  return `${RUN_CACHE_KEY}:${username}`;
+}
+
+function cacheSavedRun(username: string, run: CachedRun | null): void {
+  if (!username) return;
+  try {
+    if (run && run.state) localStorage.setItem(runCacheKey(username), JSON.stringify(run));
+    else localStorage.removeItem(runCacheKey(username));
+  } catch {
+    // sem localStorage: só o servidor guarda o save
+  }
+}
+
+function readCachedRun(username: string): CachedRun | null {
+  if (!username) return null;
+  try {
+    const raw = localStorage.getItem(runCacheKey(username));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedRun> | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.state || typeof parsed.state !== "object") return null;
+    return { v: typeof parsed.v === "string" ? parsed.v : "?", at: Number(parsed.at) || 0, state: parsed.state as SavedTournamentState };
+  } catch {
+    return null;
+  }
+}
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
@@ -355,6 +394,17 @@ function brandHtml(): string {
 function homeHtml(): string {
   const a = account!;
   const prog = levelProgress(a.xp);
+  const hasSaved = !!(savedRun && savedRun.state);
+  const confirmOverwrite = confirmPlay
+    ? `<div class="overlay"><div class="overlay-card item-modal confirm-modal">
+        <h2>Começar um torneio novo?</h2>
+        <p>${hasSaved ? "Você tem um torneio salvo. Jogar agora apaga o torneio salvo e começa outro." : "Ainda estou verificando se existe um torneio salvo no servidor. Jogar agora pode apagar esse torneio."}</p>
+        <div class="actions">
+          <button class="btn primary" data-act="confirm-play">Sobrescrever e jogar</button>
+          <button class="btn" data-act="cancel-play">Cancelar</button>
+        </div>
+      </div></div>`
+    : "";
   const draft = profileDraft ?? { nickname: a.nickname, avatar: a.avatar };
   const avatars = avatarChoices().map(
     (av) => `<button type="button" class="avatar-opt ${draft.avatar === av ? "on" : ""}" data-act="pick-profile-avatar" data-v="${av}">${avatarHtml(av)}</button>`,
@@ -380,7 +430,7 @@ function homeHtml(): string {
         <div class="xpbar"><i style="width:${Math.min(100, (prog.cur / prog.need) * 100)}%"></i></div>
         <div class="muted">${prog.cur} / ${prog.need} XP para o nível ${prog.level + 1}</div>
         <div class="stats-row">
-          <div class="stat"><b>${a.wins}</b><span>títulos</span></div>
+          <div class="stat"><b>${a.wins}</b><span>vitórias (top 4)</span></div>
           <div class="stat"><b>${a.tournaments}</b><span>torneios</span></div>
           <div class="stat"><b>${a.coins}</b><span>moedas</span></div>
         </div>
@@ -425,7 +475,7 @@ function homeHtml(): string {
     <section class="panel">
       ${rulesHtml()}
     </section>
-  </div>`;
+  </div>${confirmOverwrite}`;
 }
 
 function enterAccount(acc: Account, pin: string): void {
@@ -444,7 +494,10 @@ function enterAccount(acc: Account, pin: string): void {
   collMsg = "";
   boosterReveal = null;
   deckDraft = null;
-  savedRun = null;
+  confirmPlay = false;
+  savedRun = readCachedRun(acc.username);
+  runLoadDone = false;
+  runSynced = false;
   screen = "home";
   render();
   void loadSavedRun();
@@ -532,6 +585,8 @@ function logout(): void {
   sessionPin = "";
   tour = null;
   savedRun = null;
+  runLoadDone = false;
+  runSynced = false;
   runToken++;
   runSave = "idle";
   savePending = false;
@@ -557,6 +612,20 @@ function play(): void {
     render();
     return;
   }
+  // Pede confirmação com torneio salvo em cache OU enquanto o load do servidor
+  // ainda não terminou (pode existir save no servidor).
+  if (playNeedsConfirm(!!(savedRun && savedRun.state)) || !runLoadDone) {
+    confirmPlay = true;
+    screen = "home";
+    render();
+    return;
+  }
+  startNewRun();
+}
+
+function startNewRun(): void {
+  if (!account) return;
+  confirmPlay = false;
   stopTimer();
   if (loadTimer !== null) {
     clearTimeout(loadTimer);
@@ -565,6 +634,10 @@ function play(): void {
   runToken++;
   savePending = false;
   savedRun = null;
+  runLoadDone = true;
+  runSynced = false;
+  // Limpa o cache local na hora: um reload não mostra "Continuar" antigo.
+  cacheSavedRun(account.username, null);
   // Novo torneio apaga o torneio salvo anterior. A limpeza entra na fila de
   // saves para nunca chegar depois do primeiro save do torneio novo.
   const clearUser = account.username;
@@ -630,24 +703,31 @@ async function loadSavedRun(): Promise<void> {
   const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
   if (account !== acc) return;
   if (!res.ok) {
+    // Falha de rede/servidor: mantém o cache e o save local sem apagar nada.
     console.error(
       `[torneio] não foi possível carregar o save (status ${res.status}): ${String(res.data.error ?? "sem resposta do servidor")}`,
     );
+    return;
   }
-  const run = res.ok ? (res.data.run as { v?: string; at?: number; state?: SavedTournamentState } | null) : null;
+  const run = res.data.run as { v?: string; at?: number; state?: SavedTournamentState } | null;
   if (run && run.state && run.v && run.v !== APP_VERSION) {
     console.warn(`[torneio] save da versão ${run.v} será migrado para ${APP_VERSION}`);
   }
   // Aceita save de qualquer versão: restoreTournamentState migra campos ausentes.
   savedRun = run && run.state ? { v: run.v ?? "?", at: run.at ?? 0, state: run.state } : null;
+  cacheSavedRun(acc.username, savedRun);
+  runLoadDone = true;
+  runSynced = true;
   if (screen === "home") render();
 }
 
 function clearSavedRun(): void {
   savedRun = null;
+  runSynced = false;
   if (!account) return;
   const acc = account;
   const pin = sessionPin;
+  cacheSavedRun(acc.username, null);
   void api("/api/tournament/save", { username: acc.username, pin, state: null });
 }
 
@@ -691,6 +771,8 @@ function persistRun(): Promise<void> {
       if (token !== runToken) return;
       if (res.ok) {
         savedRun = { v: APP_VERSION, at: Date.now(), state };
+        cacheSavedRun(account.username, savedRun);
+        runSynced = true;
         runSave = savePending ? "saving" : "saved";
       } else {
         savedRun = null;
@@ -771,8 +853,31 @@ function abandonRun(): void {
   render();
 }
 
-function continueTournament(): void {
+async function continueTournament(): Promise<void> {
   if (!account) return;
+  const acc = account;
+  // Save só em cache: confirma com o servidor antes de continuar e nunca
+  // regrava o cache antigo por cima do servidor sem confirmação.
+  if (savedRun && !runSynced) {
+    const res = await api("/api/tournament/load", { username: acc.username, pin: sessionPin });
+    if (account !== acc) return;
+    if (res.ok) {
+      const serverRun = res.data.run as { v?: string; at?: number; state?: SavedTournamentState } | null;
+      if (serverRun && serverRun.state) {
+        savedRun = { v: serverRun.v ?? "?", at: serverRun.at ?? 0, state: serverRun.state };
+        cacheSavedRun(acc.username, savedRun);
+        runSynced = true;
+      } else {
+        // Servidor sem save: usa o cache só nesta sessão; não sobrescreve o servidor.
+        runSynced = false;
+      }
+      runLoadDone = true;
+    } else {
+      // Rede falhou: continua com o cache local, sem gravar por cima do servidor.
+      console.error(`[torneio] não foi possível confirmar o save (status ${res.status}); usando cache local sem sobrescrever`);
+    }
+    if (screen === "home") render();
+  }
   const run = savedRun && savedRun.state ? savedRun : null;
   const t = run ? restoreTournamentState(run.state) : null;
   if (!t || t.finished) {
@@ -807,8 +912,8 @@ function continueTournament(): void {
   view = t.resolved ? "result" : "recruit";
   screen = "game";
   render();
-  // Regrava o estado limpo (save inválido é migrado e corrigido no servidor).
-  void persistRun();
+  // Só regrava no servidor se o estado veio confirmado do servidor.
+  if (runSynced) void persistRun();
   if (!t.resolved) void loadGhost();
 }
 
@@ -1092,20 +1197,69 @@ function handHtml(): string {
   return cards.join("");
 }
 
-function itemsHtml(): string {
+// Bandeja de itens: barra fixa no topo da preparação, visível sem rolar.
+function itemsTrayHtml(): string {
   if (match.items.length === 0) {
-    return `<div class="muted">Sem itens. Quando 3 cópias iguais viram uma unidade ★★★, você ganha um item: <b>Máscara</b> (para Sombra) ou um <b>Bônus</b>.</div>`;
+    return `<section class="panel items-tray empty-tray">
+      <span class="tray-title">Itens</span>
+      <span class="muted">Sem itens. Funda 3 cópias ★★★ e ganhe uma Máscara (Sombra) ou um Bônus.</span>
+    </section>`;
   }
-  return match.items
+  const chips = match.items
     .map((id, i) => {
       const it = ITEM_BY_ID[id];
       const selCls = sel?.kind === "item" && sel.index === i ? " selected" : "";
-      return `<div class="item-card draggable${selCls}" draggable="true" data-drag="item" data-i="${i}" data-act="pick-item">
-        <div class="item-top"><span class="item-icon">${it.icon}</span><b>${it.name}</b></div>
-        <div class="item-desc">${it.desc}</div>
-      </div>`;
+      return `<button type="button" class="btn tray-item draggable${selCls}" draggable="true" data-drag="item" data-i="${i}" data-act="pick-item">
+        <span class="item-icon">${it.icon}</span>${esc(it.name)}
+      </button>`;
     })
     .join("");
+  return `<section class="panel items-tray">
+    <span class="tray-title">Itens (${match.items.length}) — toque para ver e equipar</span>
+    <div class="tray-items">${chips}</div>
+  </section>`;
+}
+
+// Modal de item: texto claro sobre fundo escuro, botões grandes (toque 32px+).
+function itemModalHtml(): string {
+  const i = itemOpenIdx;
+  if (i === null) return "";
+  const id = match.items[i];
+  const it = id ? ITEM_BY_ID[id] : null;
+  if (!it) return "";
+  const options = match.human.field
+    .map((inst, fi) => {
+      const def = UNIT_BY_ID[inst.unitId];
+      const blocked = match.items[i] ? match.equipBlockerReason(i, fi) : null;
+      const meta = `${def.name}${(inst.items ?? []).length ? ` · ${itemChips(inst.items ?? [])}` : ""}`;
+      return `<button type="button" class="btn modal-equip-btn" data-act="equip-modal-item" data-i="${fi}" ${blocked ? "disabled" : ""}>
+        Equipar em ${esc(def.name)} <span class="muted">${blocked ? esc(blocked) : meta}</span>
+      </button>`;
+    })
+    .join("");
+  return `<div class="overlay"><div class="overlay-card item-modal">
+    <h2><span class="item-icon">${it.icon}</span> ${esc(it.name)}</h2>
+    <p class="item-modal-desc">${esc(it.desc)}</p>
+    <p class="item-modal-hint">Escolha a unidade do campo. Também dá para arrastar o item direto para a carta.</p>
+    ${itemMsg ? `<div class="msg err item-modal-msg">${esc(itemMsg)}</div>` : ""}
+    ${match.human.field.length ? `<div class="modal-equip-list">${options}</div>` : `<p class="muted">Coloque uma unidade no campo para equipar este item.</p>`}
+    <div class="actions"><button class="btn" data-act="close-item-modal">Fechar</button></div>
+  </div></div>`;
+}
+
+// Lembrete ao clicar Lutar com item sem equipar.
+function fightReminderHtml(): string {
+  const n = match.items.length;
+  const names = match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ");
+  return `<div class="overlay"><div class="overlay-card item-modal confirm-modal">
+    <h2>Você tem ${n} ${n === 1 ? "item" : "itens"} sem equipar</h2>
+    <p>Itens na bandeja: <b>${esc(names)}</b>. Itens não equipados não ajudam no combate.</p>
+    <div class="actions">
+      <button class="btn primary" data-act="reminder-equip">Equipar agora</button>
+      <button class="btn" data-act="reminder-fight">Lutar mesmo assim</button>
+      <button class="btn" data-act="reminder-cancel">Voltar</button>
+    </div>
+  </div></div>`;
 }
 
 function synergyHtml(): string {
@@ -1252,8 +1406,11 @@ function recruitHtml(): string {
     : `Subir loja ${iconHtml("ouro")}${upgCost}${match.upgradeDiscount > 0 ? ` (base ${iconHtml("ouro")}${UPGRADE_BASE_COST[match.shopLevel() + 1]} - desconto ${iconHtml("ouro")}${match.upgradeDiscount})` : ""}`;
   return `${headerHtml()}
   ${match.portalOffer ? portalOfferHtml() : match.levelDraft ? levelDraftHtml() : ""}
+  ${itemOpenIdx !== null ? itemModalHtml() : ""}
+  ${remindItems ? fightReminderHtml() : ""}
   <div class="layout">
     <main>
+      ${itemsTrayHtml()}
       <section class="panel">
         ${opponentBarHtml()}
         <h2>Loja <small>Loja Nv ${match.shopLevel()} · cartas até Nv ${match.shopLevel()} · cada carta custa ${iconHtml("ouro")}${SHOP_CARD_COST} · comprar manda a carta para a MÃO (${match.hand.length}/${HAND_SIZE})</small></h2>
@@ -1279,10 +1436,6 @@ function recruitHtml(): string {
       <section class="panel">
         <h2>Sua mão <small>${HAND_SIZE} espaços · arraste para o campo, ou toque na carta e depois no espaço</small>${match.portalPending > 0 ? ` <span class="pill pill-coin">${iconHtml("portal")} Portal pendente x${match.portalPending} — libere espaço</span>` : ""}</h2>
         <div class="hand-row" data-drop="hand">${handHtml()}</div>
-      </section>
-      <section class="panel">
-        <h2>Itens <small>arraste para uma unidade do campo, ou toque no item e depois na unidade</small></h2>
-        <div class="items-row">${itemsHtml()}</div>
       </section>
     </main>
     ${helperHtml()}
@@ -1499,6 +1652,7 @@ function endHtml(): string {
       <h1>${title}</h1>
       <p>${sub}</p>
       ${champion && !champion.human ? `<p>Campeão: ${avatarHtml(champion.avatar)} <b>${esc(champion.name)}</b></p>` : ""}
+      ${!champion && place <= 4 ? `<p class="xp-gain">Top 4 do torneio: conta como vitória no seu perfil.</p>` : ""}
       ${xpText ? `<p class="xp-gain">${xpText}</p>` : ""}
       ${saveState === "saved" && coinsGained > 0 ? `<p class="xp-gain">${iconHtml("ouro")} +${coinsGained} moedas para a loja de boosters</p>` : ""}
       <div class="diary">${summary}</div>
@@ -1885,6 +2039,18 @@ function finishBattle(): void {
   showResult();
 }
 
+// Clique em Lutar: com item sem equipar, abre o lembrete antes de lutar.
+function tryFight(): void {
+  if (view !== "recruit" || !tour || tour.finished || ghostLoading || fighting) return;
+  if (match.levelDraft || match.portalOffer) return;
+  if (fightNeedsItemReminder(match)) {
+    remindItems = true;
+    render();
+    return;
+  }
+  void startFight();
+}
+
 // Clicar em Lutar: trava o botão, resolve o combate e grava o estado JÁ COM o
 // resultado aplicado no servidor. Só depois mostra a animação/tela de resultado.
 async function startFight(): Promise<void> {
@@ -2009,8 +2175,58 @@ document.addEventListener("click", (ev) => {
     case "play":
       play();
       break;
+    case "confirm-play":
+      startNewRun();
+      break;
+    case "cancel-play":
+      confirmPlay = false;
+      render();
+      break;
+    case "close-item-modal":
+      itemOpenIdx = null;
+      itemMsg = "";
+      sel = null;
+      render();
+      break;
+    case "equip-modal-item": {
+      if (itemOpenIdx === null) break;
+      const blocked = match.items[itemOpenIdx] ? match.equipBlockerReason(itemOpenIdx, i) : "Esse item não está mais na bandeja.";
+      if (!blocked && match.equipItem(itemOpenIdx, i)) {
+        itemOpenIdx = null;
+        itemMsg = "";
+        sel = null;
+        gameMsg = "";
+        commit();
+      } else {
+        itemMsg = blocked ?? "Não foi possível equipar o item.";
+        render();
+      }
+      break;
+    }
+    case "reminder-equip": {
+      remindItems = false;
+      const n = match.autoEquipItems();
+      if (match.items.length > 0) {
+        const left = match.items.length;
+        gameMsg = `Equipei ${n} ${n === 1 ? "item" : "itens"}. Sobraram ${left} ${left === 1 ? "item sem unidade compatível" : "itens sem unidade compatível"} no campo: ${match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ")}.`;
+        commit();
+        break;
+      }
+      gameMsg = "";
+      commit();
+      void startFight();
+      break;
+    }
+    case "reminder-fight":
+      remindItems = false;
+      void startFight();
+      break;
+    case "reminder-cancel":
+      remindItems = false;
+      render();
+      break;
     case "continue-run":
-      continueTournament();
+      void continueTournament();
       break;
     case "back-home":
       void backToHome();
@@ -2216,9 +2432,13 @@ document.addEventListener("click", (ev) => {
         if (sel.index !== i) changed = match.moveFieldToSlot(sel.index, i);
         sel = null;
       } else if (sel?.kind === "item") {
-        if (match.equipItem(sel.index, i)) {
+        const blocked = match.items[sel.index] ? match.equipBlockerReason(sel.index, i) : "Esse item não está mais na bandeja.";
+        if (!blocked && match.equipItem(sel.index, i)) {
+          gameMsg = "";
           sel = null;
           changed = true;
+        } else {
+          gameMsg = blocked ?? "Não foi possível equipar o item.";
         }
       } else {
         sel = { kind: "field", index: i };
@@ -2241,13 +2461,23 @@ document.addEventListener("click", (ev) => {
       break;
     }
     case "pick-item": {
-      if (sel?.kind === "item" && sel.index === i) sel = null;
-      else sel = { kind: "item", index: i };
+      if (itemOpenIdx === i) {
+        itemOpenIdx = null;
+        itemMsg = "";
+        sel = null;
+      } else if (match.items[i]) {
+        itemOpenIdx = i;
+        itemMsg = "";
+        sel = { kind: "item", index: i };
+      } else {
+        itemOpenIdx = null;
+        sel = null;
+      }
       render();
       break;
     }
     case "fight":
-      void startFight();
+      tryFight();
       break;
     case "retry-save":
       if (saveState === "error") submitFinalResult();
@@ -2353,7 +2583,11 @@ document.addEventListener("drop", (ev) => {
   if (zone.dataset.drop === "field") {
     if (d.kind === "hand") match.moveHandToField(d.index, index);
     else if (d.kind === "field") match.moveFieldToSlot(d.index, index);
-    else if (d.kind === "item") match.equipItem(d.index, index);
+    else if (d.kind === "item") {
+      const blocked = match.items[d.index] ? match.equipBlockerReason(d.index, index) : "Esse item não está mais na bandeja.";
+      if (!blocked && match.equipItem(d.index, index)) gameMsg = "";
+      else gameMsg = blocked ?? "Não foi possível equipar o item.";
+    }
   } else if (zone.dataset.drop === "hand") {
     if (d.kind === "field") match.moveFieldToHand(d.index);
   }
@@ -2379,6 +2613,9 @@ async function boot(): Promise<void> {
         if (res.ok) {
           account = res.data as unknown as Account;
           sessionPin = saved.pin;
+          savedRun = readCachedRun(account.username);
+          runLoadDone = false;
+          runSynced = false;
           screen = "home";
           render();
           void loadSavedRun();

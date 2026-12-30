@@ -114,15 +114,16 @@ export function applyResultOnce(
   if (state.lastResultAt && now - state.lastResultAt < RESULT_COOLDOWN_MS) {
     return { applied: false, entry: null, duplicate: false, cooldown: true };
   }
-  const gained = xpReward(summary);
-  const coins = coinReward(summary);
+  const rawPlace = Math.floor(Number(placement));
+  const place = summary.champion ? 1 : Math.max(1, Math.min(16, Number.isFinite(rawPlace) && rawPlace > 0 ? rawPlace : 16));
+  const gained = xpReward(place);
+  const coins = coinReward(place);
   state.xp += gained;
   state.level = levelForXp(state.xp);
   state.tournaments += 1;
   state.coins += coins;
-  if (summary.champion) state.wins += 1;
-  const rawPlace = Math.floor(Number(placement));
-  const place = summary.champion ? 1 : Math.max(2, Math.min(16, Number.isFinite(rawPlace) ? rawPlace : 2));
+  // Vitória = top 4 (colocações 1 a 4). Campeão é o 1º.
+  if (isTop4Placement(place)) state.wins += 1;
   applyMmrOnce(state, tournamentId, place);
   const entry: HistoryEntry = { at: now, placement: place, ...summary, xp: gained, coins };
   state.history = [entry, ...(state.history ?? [])].slice(0, MAX_HISTORY);
@@ -177,28 +178,42 @@ export interface TournamentSummary {
   champion: boolean;
 }
 
-// XP ganho em um torneio: participação + vitórias e empates na fase de grupos +
-// vaga na fase de vidas + vitórias na fase de vidas + título.
-export function xpReward(s: TournamentSummary): number {
-  return (
-    20 +
-    s.groupWins * 10 +
-    s.groupDraws * 5 +
-    (s.qualified ? 40 : 0) +
-    s.livesWins * 15 +
-    (s.champion ? 100 : 0)
-  );
+// Vitória no perfil = top 4 (colocações 1 a 4). Campeão = 1º.
+export const TOP4_MAX_PLACEMENT = 4;
+
+export function isTop4Placement(placement: number): boolean {
+  const p = Math.floor(Number(placement));
+  return Number.isFinite(p) && p >= 1 && p <= TOP4_MAX_PLACEMENT;
+}
+
+// Recompensa por colocação (1º ao 16º). 9º-16º sempre recebe mais que zero.
+export function xpReward(placement: number): number {
+  const p = Math.max(1, Math.min(16, Math.floor(Number(placement)) || 16));
+  if (p === 1) return 200;
+  if (p === 2) return 170;
+  if (p === 3) return 150;
+  if (p === 4) return 130;
+  if (p === 5) return 110;
+  if (p === 6) return 95;
+  if (p === 7) return 85;
+  if (p === 8) return 75;
+  if (p <= 12) return 50;
+  return 30;
 }
 
 // Moedas ganhas em um torneio: servem para comprar boosters na loja.
-export function coinReward(s: TournamentSummary): number {
-  return (
-    50 +
-    s.groupWins * 10 +
-    (s.qualified ? 25 : 0) +
-    s.livesWins * 20 +
-    (s.champion ? 200 : 0)
-  );
+export function coinReward(placement: number): number {
+  const p = Math.max(1, Math.min(16, Math.floor(Number(placement)) || 16));
+  if (p === 1) return 300;
+  if (p === 2) return 260;
+  if (p === 3) return 230;
+  if (p === 4) return 200;
+  if (p === 5) return 170;
+  if (p === 6) return 150;
+  if (p === 7) return 130;
+  if (p === 8) return 115;
+  if (p <= 12) return 80;
+  return 50;
 }
 
 export const START_COINS = 300;

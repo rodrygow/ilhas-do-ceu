@@ -27,7 +27,7 @@ import {
   type UnitInst,
 } from "../src/core";
 import { AVATAR_ART_IDS, AVATAR_ART_PREFIX, NAV_ICONS, UNIT_ART, avatarArtFile, avatarArtValue } from "../src/art";
-import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_DISCARD_GOLD, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, goldForRound, sellGoldFor, upgradeCostFor } from "../src/game";
+import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_DISCARD_GOLD, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, fightNeedsItemReminder, goldForRound, playNeedsConfirm, sellGoldFor, upgradeCostFor } from "../src/game";
 import {
   GROUP_ROUNDS,
   GROUP_SIZE,
@@ -47,6 +47,7 @@ import {
   applyMmrOnce,
   applyResultOnce,
   coinReward,
+  isTop4Placement,
   levelForXp,
   mmrDeltaForPlacement,
   normalizeMmr,
@@ -473,10 +474,10 @@ console.log(
   assert(levelForXp(100) === 2 && levelForXp(400) === 3, "nivel sobe com XP");
   assert(xpForLevel(2) === 100 && levelProgress(150).level === 2, "progresso de nivel");
   assert(xpForLevel(1) === 0 && levelProgress(0).need === 100, "nivel 1 comeca em 0 XP e precisa de 100");
-  const base = xpReward({ groupWins: 0, groupDraws: 0, qualified: false, livesWins: 0, champion: false });
-  const camp = xpReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 3, champion: true });
-  assert(base === 20, "participar da 20 XP");
-  assert(camp === 20 + 70 + 40 + 45 + 100, "campeao ganha mais XP");
+  const base = xpReward(16);
+  const camp = xpReward(1);
+  assert(base === 30, "16o ganha 30 XP (minimo maior que zero)");
+  assert(camp === 200, "campeao ganha 200 XP");
   assert(validateUsername("ab") !== null && validateUsername("coruja_azul") === null, "validacao de usuario");
   assert(validateNickname("a") !== null && validateNickname("Mestre") === null, "validacao de apelido");
   assert(validatePin("12") !== null && validatePin("1234") === null, "validacao de PIN");
@@ -621,14 +622,8 @@ console.log(
   }
   assert(seenRarity.has("rara") && seenRarity.has("epica") && seenRarity.has("lendaria"), "especial pode ser rara, epica ou lendaria");
   assert(BOOSTER_COST > 0 && START_COINS >= BOOSTER_COST, "conta comeca com moedas para booster");
-  assert(
-    coinReward({ groupWins: 0, groupDraws: 0, qualified: false, livesWins: 0, champion: false }) === 50,
-    "moedas de participacao",
-  );
-  assert(
-    coinReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 3, champion: true }) > 50,
-    "campeao ganha mais moedas",
-  );
+  assert(coinReward(16) === 50, "moedas de participacao (16o)");
+  assert(coinReward(1) === 300, "campeao ganha 300 moedas");
 
   // regras da partida: 3 de 4 classes, 3 de 4 raças e 1 neutra
   for (let s = 1; s <= 100; s++) {
@@ -719,9 +714,9 @@ console.log(
   assert(fr1.comum === 5 && fr1.rara === 0 && fr1.epica === 0 && fr1.lendaria === 40, "normalizeFragments limpa valores ruins");
   assert(emptyFragments().lendaria === 0, "emptyFragments zera tudo");
   // recompensa maxima com limites do servidor (7 rodadas de grupo, 40 de vidas)
-  const maxXp = xpReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 40, champion: true });
-  const maxCoins = coinReward({ groupWins: 7, groupDraws: 0, qualified: true, livesWins: 40, champion: true });
-  assert(maxXp === 830 && maxCoins === 1145, "recompensa maxima e limitada no servidor");
+  const maxXp = xpReward(1);
+  const maxCoins = coinReward(1);
+  assert(maxXp === 200 && maxCoins === 300, "recompensa maxima e a do 1o lugar (200 XP, 300 moedas)");
 
   // partidas assincronas: limpeza do time salvo e troca do adversario
   const st = sanitizeTeam([
@@ -2704,3 +2699,107 @@ console.log("v1.3.14 ok: sinergia visivel e rebalanceada (racas 4, defesa, log d
   assert(AVATAR_ART_PREFIX === "art:", "prefixo de avatar de arte");
 }
 console.log("v1.3.15 ok: manifesto de artes, icones e avatares confere com os arquivos");
+
+// 23) v1.3.16: itens, recompensas por colocacao, top 4 vitoria, lembrete e confirmacao
+{
+  // Tabela fechada de XP e moedas por colocacao (1o ao 16o).
+  const xpTab = [200, 170, 150, 130, 110, 95, 85, 75, 50, 50, 50, 50, 30, 30, 30, 30];
+  const coinTab = [300, 260, 230, 200, 170, 150, 130, 115, 80, 80, 80, 80, 50, 50, 50, 50];
+  for (let p = 1; p <= 16; p++) {
+    assert(xpReward(p) === xpTab[p - 1], `XP do ${p}o lugar`);
+    assert(coinReward(p) === coinTab[p - 1], `moedas do ${p}o lugar`);
+    assert(xpReward(p) > 0 && coinReward(p) > 0, `colocacao ${p} recebe mais que zero`);
+  }
+  for (let p = 2; p <= 16; p++) {
+    assert(xpReward(p) <= xpReward(p - 1) && coinReward(p) <= coinReward(p - 1), `recompensa nao sobe do ${p - 1}o para o ${p}o`);
+  }
+
+  // Top 4 conta como vitoria no perfil; campeao e 1o; 5o em diante nao soma vitoria.
+  assert(isTop4Placement(1) && isTop4Placement(2) && isTop4Placement(3) && isTop4Placement(4), "top 4 e vitoria");
+  assert(!isTop4Placement(5) && !isTop4Placement(8) && !isTop4Placement(16) && !isTop4Placement(0), "fora do top 4 nao e vitoria");
+  const newAcc = () => ({
+    xp: 0,
+    level: 1,
+    tournaments: 0,
+    coins: 0,
+    wins: 0,
+    history: [] as { at: number; placement: number; groupWins: number; groupDraws: number; qualified: boolean; livesWins: number; champion: boolean; xp: number; coins: number }[],
+    mmr: 1000,
+    mmrApplied: [] as string[],
+    lastResultAt: undefined as number | undefined,
+    lastSeenAt: undefined as number | undefined,
+  });
+  const sumTop4 = { groupWins: 2, groupDraws: 0, qualified: true, livesWins: 1, champion: false };
+  const acc4 = newAcc();
+  const r4 = applyResultOnce(acc4, "top4-1", sumTop4, 4, 1_000_000);
+  assert(r4.applied && acc4.wins === 1 && acc4.xp === 130 && acc4.coins === 200 && acc4.history[0].placement === 4, "4o lugar: vitoria, 130 XP e 200 moedas");
+  const accChamp = newAcc();
+  applyResultOnce(accChamp, "champ-1", { ...sumTop4, champion: true }, 1, 1_000_000);
+  assert(accChamp.wins === 1 && accChamp.xp === 200 && accChamp.coins === 300 && accChamp.history[0].placement === 1, "campeao: 1 vitoria, 200 XP e 300 moedas");
+  const acc5 = newAcc();
+  applyResultOnce(acc5, "quinto-1", sumTop4, 5, 1_000_000);
+  assert(acc5.wins === 0 && acc5.xp === 110 && acc5.coins === 170, "5o lugar: sem vitoria, 110 XP e 170 moedas");
+  const acc16 = newAcc();
+  applyResultOnce(acc16, "ultimo-1", { groupWins: 0, groupDraws: 0, qualified: false, livesWins: 0, champion: false }, 16, 1_000_000);
+  assert(acc16.wins === 0 && acc16.xp === 30 && acc16.coins === 50, "16o lugar recebe 30 XP e 50 moedas");
+
+  // Itens: lembrete, duplicado com motivo visivel, classe errada e equipar automatico.
+  const gi = new Match(321);
+  gi.startRound();
+  gi.human.field = [{ uid: 1, unitId: "faisca", stars: 1 }, { uid: 2, unitId: "escudeiro", stars: 1 }];
+  gi.items = ["mascara"];
+  assert(fightNeedsItemReminder(gi), "item sem equipar pede lembrete ao clicar Lutar");
+  const wrongClass = gi.equipBlockerReason(0, 1);
+  assert(!!wrongClass && wrongClass.includes("Sombra"), "Mascara em nao-Sombra mostra motivo");
+  assert(!gi.equipItem(0, 1) && gi.items.length === 1, "Mascara nao equipa em nao-Sombra");
+  assert(gi.equipItem(0, 0) && (gi.human.field[0].items ?? []).includes("mascara"), "Mascara equipa em Sombra");
+  gi.items = ["forca", "forca", "mascara"];
+  assert(fightNeedsItemReminder(gi), "novo item na bandeja pede lembrete");
+  const dup = gi.equipBlockerReason(2, 0);
+  assert(!!dup && dup.includes("já usa"), "equipar duplicado mostra motivo visivel");
+  assert(!gi.equipItem(2, 0) && gi.items.length === 3, "duplicado nao equipa e o item fica na bandeja");
+  const equipped = gi.autoEquipItems();
+  assert(equipped === 2 && gi.items.length === 1 && gi.items[0] === "mascara", "Equipar agora equipa o possivel e mantem o item sem alvo");
+  const gi2 = new Match(322);
+  gi2.startRound();
+  gi2.human.field = [{ uid: 3, unitId: "escudeiro", stars: 1 }];
+  gi2.items = ["mascara"];
+  const equipped2 = gi2.autoEquipItems();
+  assert(equipped2 === 0 && gi2.items.length === 1 && gi2.items[0] === "mascara", "autoEquip nao descarta item sem alvo");
+  assert(!fightNeedsItemReminder({ items: [] } as unknown as Match), "sem item nao pede lembrete");
+
+  // Jogar com save existente pede confirmacao antes de sobrescrever.
+  assert(playNeedsConfirm(true), "Jogar com save existente pede confirmacao");
+  assert(!playNeedsConfirm(false), "Jogar sem save nao pede confirmacao");
+  const mainSrc = readFileSync("src/main.ts", "utf8");
+  assert(mainSrc.includes("confirm-play") && mainSrc.includes("cancel-play") && mainSrc.includes("Sobrescrever e jogar"), "tela de confirmacao de Jogar existe");
+  assert(mainSrc.includes("conflict-check") === false, "sem marcador falso");
+  assert(mainSrc.includes("itemOpenIdx") && mainSrc.includes("fightReminderHtml") && mainSrc.includes("autoEquipItems"), "modal de item, bandeja e lembrete na UI");
+  assert(mainSrc.includes("localStorage") && mainSrc.includes("readCachedRun"), "cache local do save para Continuar imediato");
+
+  // Tela final coerente com a tabela de grupos (vitorias, pontos e colocacao).
+  let checks = 0;
+  for (let n = 0; n < 20; n++) {
+    const tf = new Tournament(9100 + n, { nickname: "Fim", avatar: "🦊", level: 1 }, starterDeck());
+    tf.startNextRound();
+    let guard = 0;
+    while (!tf.finished && guard++ < 120) {
+      autoPlay(tf.match);
+      tf.resolveHumanFight();
+      if (!tf.finished) tf.startNextRound();
+    }
+    assert(tf.finished, "torneio da tela final termina");
+    assert(tf.human.wins === tf.humanGroupWins && tf.human.draws === tf.humanGroupDraws, "vitorias e empates do grupo batem com o resumo");
+    assert(tf.human.points === tf.humanGroupWins * POINTS_WIN + tf.humanGroupDraws * POINTS_DRAW, "pontos batem com vitorias e empates");
+    assert(tf.placement >= 1 && tf.placement <= 16, "colocacao valida");
+    if (tf.humanChampion) assert(tf.placement === 1 && tf.champion === tf.human, "campeao fica em 1o");
+    if (tf.placement === 1) assert(tf.champion === tf.human, "1o lugar e o campeao");
+    assert(tf.humanQualified ? tf.placement <= 8 : tf.placement >= 9, "colocacao bate com a fase jogada");
+    if (tf.humanQualified) assert(tf.humanGroupPos >= 1 && tf.humanGroupPos <= QUALIFY_PER_GROUP, "posicao no grupo de quem passou e top 4");
+    else assert(tf.placement === tf.human.placement, "colocacao dos grupos e a colocacao final");
+    assert(tf.humanXp() === xpReward(tf.placement) && tf.humanCoins() === coinReward(tf.placement), "recompensa da tela final segue a tabela");
+    checks++;
+  }
+  assert(checks === 20, "20 torneios conferidos na tela final");
+}
+console.log("v1.3.16 ok: itens (bandeja, lembrete, modal, duplicado), recompensas por colocacao, top 4 vitoria, Continuar imediato e confirmacao de Jogar");

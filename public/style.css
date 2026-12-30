@@ -1000,6 +1000,12 @@ header {
   color: #dcefb5;
 }
 
+.cls-undead {
+  background: #2b1f3a;
+  border-color: #7a5aa0;
+  color: #e0ccf5;
+}
+
 .cls-neutro {
   background: #2a2f44;
   border-color: #6b7396;

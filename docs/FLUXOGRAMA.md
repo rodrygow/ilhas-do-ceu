@@ -22,13 +22,13 @@ flowchart TD
 
     HOME[Início<br/>perfil, nível, XP, moedas,<br/>títulos e torneios]
     HOME --> LOJA[Loja de boosters<br/>abre booster de 6 cartas<br/>3 comuns + 2 raras + 1 especial<br/>🪙150]
-    LOJA -->|carta nova ou repetida| COL[coleção<br/>41 cartas, 4 raridades]
+    LOJA -->|carta nova ou repetida| COL[coleção<br/>46 cartas, 4 raridades]
     HOME --> DECK[Editar deck<br/>10 cartas, até 3 cópias<br/>da coleção]
     DECK -->|Salvar deck| SERVER[(servidor valida e salva)]
     HOME -->|perfil| PERFIL[Editar apelido e avatar / Sair]
     HOME -->|▶ Jogar<br/>deck precisa ser válido| LOAD
 
-    LOAD[Carregamento da partida<br/>mostra as 4 classes e as 4 raças<br/>sorteia 3 classes, 3 raças e 1 neutra]
+    LOAD[Carregamento da partida<br/>mostra as 4 classes e as 5 raças<br/>sorteia 3 classes, 3 raças e 1 neutra]
     LOAD -->|Entrar no torneio| TOUR
 
     subgraph TORNEIO[Torneio: 16 jogadores]
@@ -59,10 +59,10 @@ flowchart TD
 | Economia | XP e moedas por torneio; moedas para boosters na loja; na partida, ouro 3 na rodada 1, +1 por rodada até 10, sem acumular sobra; carta 🪙3, reroll 🪙1, upgrade manual 4/6/8/10 com desconto de 🪙1 por rodada sem subir |
 | Portal | fusão ★★ gera Portal; escolher 1 de 3 pelo nível da loja, opções travadas, descarte por 🪙1, fila pendente; Portal não funde; venda 1/3/9 |
 | Ghosts e MMR | enfrenta times salvos de outros jogadores (mesma economia, regras da partida, teto de cópias e MMR próximo), sem auto-ghost e sem repetir o último oponente; fallback robô. MMR base 1000, mínimo 100, delta por colocação, aplicado uma vez por torneio |
-| Cartas | 41 cartas, 4 classes, 4 raças, 1 neutra (Mercenário), 4 raridades (comum, rara, épica, lendária), 6 palavras-chave |
+| Cartas | 46 cartas, 4 classes, 5 raças, 1 neutra (Mercenário), 4 raridades (comum, rara, épica, lendária), 6 palavras-chave |
 | Boosters | 6 cartas por booster (3 comuns, 2 raras, 1 especial: 60% rara, 30% épica, 10% lendária), carta nova marcada com "NOVA!" |
 | Coleção e deck | coleção por conta, deck de 10 cartas com até 3 cópias, validação no cliente e no servidor |
-| Regras da partida | 3 de 4 classes, 3 de 4 raças e 1 carta neutra; a loja da partida vende só cartas do seu deck que respeitam as regras; os robôs também têm deck próprio |
+| Regras da partida | 3 de 4 classes, 3 de 5 raças e 1 carta neutra; a loja da partida vende só cartas do seu deck que respeitam as regras; os robôs também têm deck próprio |
 | Torneio | 2 grupos de 8, turno único de 7 rodadas, 3/1/0 pontos, top 4 de cada grupo, fase de vidas com 3 ❤; torneio salvo no servidor a cada ação e "Continuar torneio" na tela inicial (restore tolerante de saves antigos) |
 | Batalha | simulação determinística, animação passo a passo, log da luta, Furtivo, Cura, Invocar, Ao Jogar, Reviver, Último suspiro, Escudo, sinergias |
 | Testes | `bun run check` cobre regras, keywords, conta, torneio, boosters, deck e regras da partida |

@@ -294,11 +294,11 @@ export const RACES: RaceDef[] = [
     ],
   },
   {
-    // Scaffolding desligado (Etapa A): raça existe no tipo, mas fica fora do jogo.
+    // Raça ativa no draft e nas regras da partida (3 de 5).
     id: "undead",
     name: "Morto-vivo",
     icon: "💀",
-    draft: false,
+    draft: true,
     tiers: [
       { need: 2, text: "Mortos-vivos ganham +1⚔ e +1❤", atk: 1, hp: 1 },
       { need: 4, text: "Mortos-vivos ganham +2⚔ e +2❤", atk: 2, hp: 2 },
@@ -313,7 +313,7 @@ export const CLASS_BY_ID: Record<ClassId, ClassDef> = Object.fromEntries(
   CLASSES.map((c) => [c.id, c]),
 ) as Record<ClassId, ClassDef>;
 
-// Só raças ativas: undead (draft: false) não entra neste mapa.
+// Mapa das raças ativas (draft !== false).
 export const RACE_BY_ID: Record<RaceId, RaceDef> = Object.fromEntries(
   DRAFT_RACES.map((r) => [r.id, r]),
 ) as Record<RaceId, RaceDef>;
@@ -372,7 +372,7 @@ export function synergyPanelFor(team: UnitInst[], rules: MatchRules): SynergyInf
 
 // ---------- regras da partida: 3 classes, 3 raças e 1 carta neutra ----------
 
-// Cada partida sorteia 3 das 4 classes, 3 das 4 raças e 1 carta neutra.
+// Cada partida sorteia 3 das 4 classes, 3 das 5 raças e 1 carta neutra.
 export interface MatchRules {
   classes: ClassId[];
   races: RaceId[];

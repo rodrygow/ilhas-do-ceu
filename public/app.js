@@ -584,7 +584,7 @@ var RACES = [
     id: "undead",
     name: "Morto-vivo",
     icon: "\uD83D\uDC80",
-    draft: false,
+    draft: true,
     tiers: [
       { need: 2, text: "Mortos-vivos ganham +1⚔ e +1❤", atk: 1, hp: 1 },
       { need: 4, text: "Mortos-vivos ganham +2⚔ e +2❤", atk: 2, hp: 2 }
@@ -5114,7 +5114,7 @@ function loadHtml() {
       <p class="muted">Todas as classes e raças do jogo:</p>
       <h2>Classes <small>4 no jogo · 3 entram na partida</small></h2>
       <div class="rule-grid">${clsChips}</div>
-      <h2>Raças <small>4 no jogo · 3 entram na partida</small></h2>
+      <h2>Raças <small>${DRAFT_RACES.length} no jogo · 3 entram na partida</small></h2>
       <div class="rule-grid">${raceChips}</div>
       <h2>Neutra <small>1 carta neutra por partida</small></h2>
       <div class="rule-neutral ${neutralOn ? "on" : ""}">

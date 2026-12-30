@@ -2015,7 +2015,7 @@ function loadHtml(): string {
       <p class="muted">Todas as classes e raças do jogo:</p>
       <h2>Classes <small>4 no jogo · 3 entram na partida</small></h2>
       <div class="rule-grid">${clsChips}</div>
-      <h2>Raças <small>4 no jogo · 3 entram na partida</small></h2>
+      <h2>Raças <small>${DRAFT_RACES.length} no jogo · 3 entram na partida</small></h2>
       <div class="rule-grid">${raceChips}</div>
       <h2>Neutra <small>1 carta neutra por partida</small></h2>
       <div class="rule-neutral ${neutralOn ? "on" : ""}">

@@ -5,7 +5,7 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 ## Regras da partida
 - 16 jogadores (2 grupos de 8); grupos: 7 rodadas, vitória 3 pts, empate 1 pt, derrota 0.
 - Top 4 de cada grupo passa para a fase de vidas (3 ❤ cada). Quem perde perde 1 vida.
-- Cada partida sorteia 3 de 4 classes, 3 de 4 raças e 1 carta neutra (Mercenário).
+- Cada partida sorteia 3 de 4 classes, 3 de 5 raças e 1 carta neutra (Mercenário).
 - A loja vende cartas do deck que respeitam as regras; heróis entram pela loja quando o nível do herói está liberado (Nv 3+).
 - Campo: 6 espaços (atacam da esquerda para a direita) · Mão: 7 · Loja: 5 cartas.
 - Fusão: 3 cópias iguais viram uma unidade com +1★. Fusão para ★★ gera um Portal na mão; fusão para ★★★ dá um item.
@@ -49,6 +49,7 @@ Gerada a partir do código (`src/core.ts`, `src/game.ts`, `src/collection.ts`). 
 | humano | Humano | 🧑 | Humanos ganham +2⚔ | Humanos ganham +2⚔ e +2❤ |
 | anao | Anão | 🧔 | Anões ganham +2❤ e Escudo | Anões ganham +6❤ e Escudo |
 | besta | Besta | 🐾 | Bestas ganham +1⚔ e +2❤ | Bestas ganham +2⚔ e +4❤ |
+| undead | Morto-vivo | 💀 | Mortos-vivos ganham +1⚔ e +1❤ | Mortos-vivos ganham +2⚔ e +2❤ |
 
 Sinergias ativas: o painel mostra só as classes e raças das regras da partida, contagem limitada a 4/4. As cartas no campo mostram o valor final com sinergia e o delta em verde (ex.: ⚔ 9 (+4)). O log de combate registra uma linha por sinergia ativada, dos dois lados (ex.: "Sinergia Sombra 4 ativa: +4⚔").
 
@@ -80,36 +81,39 @@ Sinergias ativas: o painel mostra só as classes e raças das regras da partida,
 | suspiro | Bônus de Último Suspiro | 💥 | Dá Último suspiro. | qualquer unidade |
 
 ## Cartas por nível
-### Nv 1 (8 cartas)
+### Nv 1 (9 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | asa | Asa de Brisa | Comum | Fera | Besta | 2 | 1 | Rajada | 🪶 |
 | broto | Broto de Luz | Comum | Magia | Elfo | 1 | 2 | Reviver | 🌱 |
 | escudeiro | Escudeiro | Comum | Guarda | Humano | 1 | 2 | Provocar, Escudo | 🛡️ |
+| esqueleto | Esqueleto Lacaio | Comum | Guarda | Morto-vivo | 1 | 2 | Provocar | 🦴 |
 | faisca | Faísca | Comum | Sombra | Elfo | 2 | 1 | — | ⚡ / faisca |
 | gatuno | Gatuno da Vila | Comum | Sombra | Humano | 2 | 1 | — | 🗡️ |
 | pedrinha | Pedrinha Viva | Comum | Guarda | Anão | 1 | 3 | Provocar | 🪨 |
 | raposinha | Raposinha Astuta | Comum | Sombra | Besta | 2 | 1 | — | 🦊 / raposa |
 | musgo | Musgo Rubro | Rara | Magia | Besta | 1 | 2 | Vampiro, Último suspiro | 🍄 |
 
-### Nv 2 (8 cartas)
+### Nv 2 (9 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | cabra | Cabra da Colina | Comum | Fera | Besta | 2 | 3 | Vampiro | 🐐 |
 | lobo | Lobo de Névoa | Comum | Fera | Besta | 3 | 2 | — | 🐺 / lobo |
 | mestre | Mestre Espadachim | Comum | Sombra | Humano | 3 | 2 | — | ⚔️ |
 | tartaruga | Tartaruga de Coral | Comum | Guarda | Besta | 1 | 5 | Provocar | 🐢 |
+| zumbi | Zumbi Errante | Comum | Sombra | Morto-vivo | 2 | 2 | Reviver | 🧟 |
 | curandeira | Curandeira da Vila | Rara | Magia | Humano | 1 | 3 | Vampiro, Reviver | 🌿 |
 | escaravelho | Escaravelho Rúnico | Rara | Guarda | Anão | 2 | 2 | Escudo | 🪲 |
 | ladina | Sombra | Rara | Sombra | Elfo | 2 | 2 | Rajada | 🗡️ / ladina |
 | ursozinho | Urso Jovem | Rara | Guarda | Besta | 2 | 3 | Último suspiro | 🐻 / urso |
 
-### Nv 3 (9 cartas)
+### Nv 3 (10 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | baleia | Baleia das Nuvens | Rara | Magia | Besta | 2 | 6 | Vampiro, Último suspiro | 🐋 |
 | cacador | Caçador de Feras | Rara | Fera | Humano | 4 | 2 | Rajada | 🏹 |
 | garca | Garça de Papel | Rara | Magia | Elfo | 4 | 3 | Rajada | 🕊️ / garca |
+| necrofago | Necrófago | Rara | Fera | Morto-vivo | 3 | 3 | Vampiro | 🦇 |
 | ourico | Ouriço de Ferro | Rara | Guarda | Anão | 2 | 3 | Provocar, Escudo | 🦔 |
 | raposa | Raposa Astral | Rara | Sombra | Elfo | 3 | 3 | Rajada, Vampiro | 🦊 / raposa |
 | tigre | Tigre de Âmbar | Rara | Fera | Besta | 4 | 2 | Escudo | 🐅 |
@@ -117,10 +121,11 @@ Sinergias ativas: o painel mostra só as classes e raças das regras da partida,
 | capitao | Capitão da Guarda | Épica | Guarda | Humano | 3 | 5 | Provocar, Reviver | 🛡️ |
 | mercenario | Mercenário | Épica | neutro | neutro | 4 | 4 | Escudo | 🪖 |
 
-### Nv 4 (8 cartas)
+### Nv 4 (9 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | arcanista | Arcanista Élfico | Rara | Magia | Elfo | 5 | 4 | Rajada | ✨ / faisca |
+| cavaleiro_morto | Cavaleiro Morto | Épica | Guarda | Morto-vivo | 4 | 5 | Provocar, Escudo | ⚔️ |
 | cometa | Arauto do Cometa | Épica | Magia | Elfo | 5 | 4 | Vampiro, Reviver | ☄️ |
 | assassino | Assassino Real | Épica | Sombra | Humano | 6 | 3 | Rajada | 🗡️ |
 | lua | Lâmina da Lua | Épica | Sombra | Elfo | 5 | 4 | Rajada | 🌙 |
@@ -129,13 +134,14 @@ Sinergias ativas: o painel mostra só as classes e raças das regras da partida,
 | onca | Onça das Nuvens | Épica | Fera | Besta | 5 | 5 | Vampiro | 🐆 |
 | paladino | Paladino do Céu | Épica | Guarda | Humano | 5 | 6 | Provocar, Último suspiro | 🛡️ |
 
-### Nv 5 (8 cartas)
+### Nv 5 (9 cartas)
 | id | nome | raridade | classe | raça | ⚔ | ❤ | palavras-chave | ícone/arte |
 |---|---|---|---|---|---|---|---|---|
 | arquimaga | Arquimaga Élfica | Épica | Magia | Elfo | 6 | 6 | Rajada | ✨ / garca |
 | dragao | Dragão das Nuvens | Lendária | Fera | Besta | 8 | 7 | Vampiro | 🐉 |
 | estrela | Estrela Cadente | Lendária | Magia | Elfo | 7 | 6 | Rajada, Último suspiro | 🌠 |
 | general | General Anão | Lendária | Guarda | Anão | 6 | 9 | Provocar, Último suspiro | 🪓 |
+| lich | Lich Rei | Lendária | Feiticeira | Morto-vivo | 6 | 6 | Rajada, Último suspiro | 🔮 |
 | mestre_ladrao | Mestre dos Ladrões | Lendária | Sombra | Humano | 7 | 5 | Vampiro, Reviver | 🗡️ |
 | mascaras | Rainha das Máscaras | Lendária | Sombra | Elfo | 6 | 5 | Rajada, Vampiro, Último suspiro | 🎭 / ladina |
 | raposa_nove | Raposa das Nove Caudas | Lendária | Fera | Elfo | 7 | 6 | Rajada, Reviver | 🦊 / raposa |
@@ -152,7 +158,7 @@ Sinergias ativas: o painel mostra só as classes e raças das regras da partida,
 - Heróis: campo `hero` (tipo ativa/passiva, habilidade, custo) e `rarity` já existem no `UnitDef`. Sem passiva + ativa juntas agora.
 - Adjacência do campo: `adjacentSlots`, `fieldAdjacencies`, `ADJACENCY_MIN_COST` (3) em `src/core.ts`. Só vale para unidades não-heróis de Nv 3+ (rara ou melhor); ainda sem efeito ativo e nada no T1.
 
-Total: 41 cartas, 3 heróis, 4 classes, 4 raças, 8 itens, 7 palavras-chave e 3 habilidades (Cura, Invocar, Ao Jogar).
+Total: 46 cartas, 3 heróis, 4 classes, 5 raças, 8 itens, 7 palavras-chave e 3 habilidades (Cura, Invocar, Ao Jogar).
 
 ## Progressão e online
 - MMR: base 1000, mínimo 100. Delta por colocação: #1 +40, #2 +20, #3 +5, #4–#5 −10, #6–#8 −20. Aplicado uma vez por torneio (idempotente por `tournamentId`).

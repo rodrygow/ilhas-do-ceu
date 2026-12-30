@@ -1404,10 +1404,10 @@ class Match {
   get portalPending() {
     return this.pendingPortals.length;
   }
-  constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null) {
+  constructor(seed = (Date.now() ^ Math.floor(Math.random() * 4294967295)) >>> 0, deck = null, rules = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
-    this.rules = makeRules(this.seed);
+    this.rules = rules ?? makeRules(this.seed);
     this.deck = deck ? [...deck] : null;
     this.human = {
       id: "voce",
@@ -2364,11 +2364,12 @@ function maxGhostCopiesForTeam(team, round) {
   return maxGhostCopiesForRound(round) + ghostPortalFreeCopies(team);
 }
 function capGhostTeam(team, round) {
+  const units = team.filter((u) => !TOKEN_IDS.has(u.unitId));
   const maxUnits = maxGhostUnitsForRound(round);
   const baseStars = maxGhostStarsForRound(round);
-  const maxStars = ghostCopies(team) <= maxGhostCopiesForTeam(team, round) ? 3 : baseStars;
+  const maxStars = ghostCopies(units) <= maxGhostCopiesForTeam(units, round) ? 3 : baseStars;
   const keepItems = baseStars >= 3;
-  return [...team].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, maxUnits).map((u, i) => {
+  return [...units].sort((a, b) => unitPower(b) - unitPower(a)).slice(0, maxUnits).map((u, i) => {
     const stars = Math.min(u.stars, maxStars);
     const out = { uid: i + 1, unitId: u.unitId, stars };
     if (keepItems && u.items && u.items.length > 0)
@@ -2487,11 +2488,11 @@ class Tournament {
   lastResult = null;
   lastOpponentId = null;
   veilDraft = [];
-  constructor(seed, profile, deck = null) {
+  constructor(seed, profile, deck = null, rules = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
     this.veilDraft = veilDraftForSeed(this.seed);
-    this.match = new Match((this.seed ^ 1374496523) >>> 0, deck);
+    this.match = new Match((this.seed ^ 1374496523) >>> 0, deck, rules);
     const activeClasses = CLASSES.filter((c) => this.match.rules.classes.includes(c.id));
     const human = {
       id: "voce",
@@ -2884,6 +2885,11 @@ function saveTournamentState(t) {
       field: copyUnits(t.match.human.field),
       nextUid: t.match.nextUid,
       deck: t.match.deck ? [...t.match.deck] : null,
+      rules: {
+        classes: [...t.match.rules.classes],
+        races: [...t.match.rules.races],
+        neutralId: t.match.rules.neutralId
+      },
       refreshes: t.match.refreshesThisRound,
       shopLvl: t.match.shopLvl,
       upgradeDiscount: t.match.upgradeDiscount,
@@ -2942,6 +2948,33 @@ function intIn(v, min, max) {
     return null;
   return n;
 }
+function parseRules(raw) {
+  if (!isObj(raw))
+    return null;
+  const rawClasses = raw.classes;
+  const rawRaces = raw.races;
+  if (!Array.isArray(rawClasses) || rawClasses.length !== 3)
+    return null;
+  if (!Array.isArray(rawRaces) || rawRaces.length !== 3)
+    return null;
+  const classes = [];
+  for (const x of rawClasses) {
+    if (typeof x !== "string" || !CLASSES.some((c) => c.id === x) || classes.includes(x))
+      return null;
+    classes.push(x);
+  }
+  const races = [];
+  for (const x of rawRaces) {
+    if (typeof x !== "string" || !DRAFT_RACES.some((r) => r.id === x) || races.includes(x))
+      return null;
+    races.push(x);
+  }
+  const neutralId = typeof raw.neutralId === "string" ? raw.neutralId : "";
+  const def = UNIT_BY_ID[neutralId];
+  if (!def || TOKEN_IDS.has(neutralId) || def.hero || def.cls !== null || def.race !== null)
+    return null;
+  return { classes, races, neutralId };
+}
 function parseUnits(raw, max, allowPortal = false, label = "unidades") {
   if (!Array.isArray(raw)) {
     console.error(`[torneio] save inválido: ${label} não é lista`);
@@ -2959,6 +2992,10 @@ function parseUnits(raw, max, allowPortal = false, label = "unidades") {
       continue;
     }
     const uid = intIn(r.uid, 1, 1e9);
+    if (typeof r.unitId === "string" && TOKEN_IDS.has(r.unitId)) {
+      console.warn(`[torneio] save migrado: ficha invocada fora de invocacao ignorada em ${label}`);
+      continue;
+    }
     const isPortal = r.unitId === PORTAL_ID;
     const unitId = typeof r.unitId === "string" && (UNIT_BY_ID[r.unitId] || allowPortal && isPortal) ? r.unitId : null;
     if (uid === null || !unitId) {
@@ -3112,7 +3149,11 @@ function restoreTournamentState(raw) {
     salvageLog("jogador humano ausente ou duplicado");
     entrantsOk = false;
   }
-  const t = new Tournament(seed, human ? { nickname: human.name, avatar: human.avatar, level: human.level } : { nickname: "Você", avatar: "\uD83E\uDD8A", level: 1 }, deck);
+  const savedRules = parseRules(m.rules);
+  if (m.rules !== undefined && m.rules !== null && !savedRules) {
+    salvageLog("regras invalidas; usando as regras derivadas do seed");
+  }
+  const t = new Tournament(seed, human ? { nickname: human.name, avatar: human.avatar, level: human.level } : { nickname: "Você", avatar: "\uD83E\uDD8A", level: 1 }, deck, savedRules);
   t.veilDraft = [];
   if (Array.isArray(raw.veilDraft)) {
     const expected = veilDraftForSeed(seed);

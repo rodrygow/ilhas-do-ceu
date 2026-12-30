@@ -1,7 +1,7 @@
 // Times salvos de jogadores (partidas assíncronas): quando alguém luta, o time
 // do campo fica salvo no servidor e pode ser enfrentado por outros jogadores.
 
-import { UNIT_BY_ID } from "./catalog";
+import { TOKEN_IDS, UNIT_BY_ID } from "./catalog";
 import { ITEM_BY_ID, type ClassId, type ItemId, type RaceId, type UnitInst } from "./core";
 import { SHOP_CARD_COST, goldForRound, unitPower } from "./game";
 import { normalizeMmr } from "./account";
@@ -74,12 +74,14 @@ export function maxGhostCopiesForTeam(team: UnitInst[], round: number): number {
 // Limita um time salvo antigo ao teto da economia nova na rodada dele:
 // corta unidades extras, estrelas altas e itens cedo demais.
 export function capGhostTeam(team: UnitInst[], round: number): UnitInst[] {
+  // Fichas invocadas nunca entram no time salvo, mesmo em snapshot antigo/adulterado.
+  const units = team.filter((u) => !TOKEN_IDS.has(u.unitId));
   const maxUnits = maxGhostUnitsForRound(round);
   const baseStars = maxGhostStarsForRound(round);
   // Time que já cabe no teto de cópias com a folga dos Portais não é rebaixado.
-  const maxStars = ghostCopies(team) <= maxGhostCopiesForTeam(team, round) ? 3 : baseStars;
+  const maxStars = ghostCopies(units) <= maxGhostCopiesForTeam(units, round) ? 3 : baseStars;
   const keepItems = baseStars >= 3;
-  return [...team]
+  return [...units]
     .sort((a, b) => unitPower(b) - unitPower(a))
     .slice(0, maxUnits)
     .map((u, i) => {
@@ -133,6 +135,7 @@ export interface GhostCandidate {
 export function isGhostTeamAllowed(team: UnitInst[], rules: GhostDrawRules): boolean {
   for (const u of team) {
     if (u.unitId === "portal") continue;
+    if (TOKEN_IDS.has(u.unitId)) return false;
     const def = UNIT_BY_ID[u.unitId];
     if (!def) return false;
     if (def.hero) continue;
@@ -192,7 +195,7 @@ export function sanitizeTeam(raw: unknown): UnitInst[] {
     if (!entry || typeof entry !== "object") continue;
     const o = entry as Record<string, unknown>;
     const id = typeof o.unitId === "string" ? o.unitId : "";
-    if (!UNIT_BY_ID[id]) continue;
+    if (!UNIT_BY_ID[id] || TOKEN_IDS.has(id)) continue;
     const stars = Math.max(1, Math.min(3, Math.floor(Number(o.stars) || 1))) as 1 | 2 | 3;
     const items: ItemId[] = [];
     if (Array.isArray(o.items)) {

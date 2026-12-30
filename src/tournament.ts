@@ -5,9 +5,10 @@
 // Na fase de vidas, quem perde a luta perde 1 vida. Quem zera as vidas sai.
 // O último com vidas é o campeão.
 
-import { UNIT_BY_ID } from "./catalog";
+import { TOKEN_IDS, UNIT_BY_ID } from "./catalog";
 import {
   CLASSES,
+  DRAFT_RACES,
   ITEM_BY_ID,
   rng,
   shuffle,
@@ -15,6 +16,8 @@ import {
   type BattleResult,
   type ClassId,
   type ItemId,
+  type MatchRules,
+  type RaceId,
   type UnitInst,
 } from "./core";
 import { HAND_SIZE, ITEM_TRAY_CAP, Match, PORTAL_ID, SHOP_SIZE, UNIT_ITEMS_CAP, botDeckFor, botTeamFor, legacyShopLevel, unitPower } from "./game";
@@ -162,11 +165,11 @@ export class Tournament {
   lastOpponentId: string | null = null; // dono do último ghost enfrentado (evita repetição)
   veilDraft: string[] = []; // oferta 1-de-3 do draft inicial (determinística pelo seed)
 
-  constructor(seed: number, profile: Profile, deck: string[] | null = null) {
+  constructor(seed: number, profile: Profile, deck: string[] | null = null, rules: MatchRules | null = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
     this.veilDraft = veilDraftForSeed(this.seed);
-    this.match = new Match((this.seed ^ 0x51ed270b) >>> 0, deck);
+    this.match = new Match((this.seed ^ 0x51ed270b) >>> 0, deck, rules);
     const activeClasses = CLASSES.filter((c) => this.match.rules.classes.includes(c.id));
     const human: Entrant = {
       id: "voce",
@@ -594,6 +597,7 @@ export interface SavedMatchState {
   field: UnitInst[];
   nextUid: number;
   deck: string[] | null;
+  rules?: MatchRules; // regras da partida persistidas (saves legados usam o seed)
   refreshes?: number; // atualizações feitas nesta rodada
   shopLvl?: number; // nível da loja (v1.3.9+); save antigo usa o nível por rodada
   upgradeDiscount?: number; // desconto do próximo upgrade
@@ -672,6 +676,11 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       field: copyUnits(t.match.human.field),
       nextUid: t.match.nextUid,
       deck: t.match.deck ? [...t.match.deck] : null,
+      rules: {
+        classes: [...t.match.rules.classes],
+        races: [...t.match.rules.races],
+        neutralId: t.match.rules.neutralId,
+      },
       refreshes: t.match.refreshesThisRound,
       shopLvl: t.match.shopLvl,
       upgradeDiscount: t.match.upgradeDiscount,
@@ -737,6 +746,30 @@ function intIn(v: unknown, min: number, max: number): number | null {
   return n;
 }
 
+// Regras persistidas: exige exatamente as 3 classes ativas, 3 racas de draft
+// (undead fica fora) e 1 neutra valida. Qualquer outra coisa cai no seed.
+function parseRules(raw: unknown): MatchRules | null {
+  if (!isObj(raw)) return null;
+  const rawClasses = raw.classes;
+  const rawRaces = raw.races;
+  if (!Array.isArray(rawClasses) || rawClasses.length !== 3) return null;
+  if (!Array.isArray(rawRaces) || rawRaces.length !== 3) return null;
+  const classes: ClassId[] = [];
+  for (const x of rawClasses) {
+    if (typeof x !== "string" || !CLASSES.some((c) => c.id === x) || classes.includes(x as ClassId)) return null;
+    classes.push(x as ClassId);
+  }
+  const races: RaceId[] = [];
+  for (const x of rawRaces) {
+    if (typeof x !== "string" || !DRAFT_RACES.some((r) => r.id === x) || races.includes(x as RaceId)) return null;
+    races.push(x as RaceId);
+  }
+  const neutralId = typeof raw.neutralId === "string" ? raw.neutralId : "";
+  const def = UNIT_BY_ID[neutralId];
+  if (!def || TOKEN_IDS.has(neutralId) || def.hero || def.cls !== null || def.race !== null) return null;
+  return { classes, races, neutralId };
+}
+
 // Lê uma lista de unidades do save. É tolerante para migrar saves antigos:
 // ignora entradas inválidas, corta excedente e normaliza Portal para ★1,
 // sempre registrando diagnóstico. Devolve null só se o campo não for lista.
@@ -757,6 +790,10 @@ function parseUnits(raw: unknown, max: number, allowPortal = false, label = "uni
       continue;
     }
     const uid = intIn(r.uid, 1, 1e9);
+    if (typeof r.unitId === "string" && TOKEN_IDS.has(r.unitId)) {
+      console.warn(`[torneio] save migrado: ficha invocada fora de invocacao ignorada em ${label}`);
+      continue;
+    }
     const isPortal = r.unitId === PORTAL_ID;
     const unitId =
       typeof r.unitId === "string" && (UNIT_BY_ID[r.unitId] || (allowPortal && isPortal)) ? r.unitId : null;
@@ -907,12 +944,17 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
     salvageLog("jogador humano ausente ou duplicado");
     entrantsOk = false;
   }
+  const savedRules = parseRules(m.rules);
+  if (m.rules !== undefined && m.rules !== null && !savedRules) {
+    salvageLog("regras invalidas; usando as regras derivadas do seed");
+  }
   const t = new Tournament(
     seed,
     human
       ? { nickname: human.name, avatar: human.avatar, level: human.level }
       : { nickname: "Você", avatar: "🦊", level: 1 },
     deck,
+    savedRules,
   );
   // Draft de Veils: só existe em save novo (com veilDraft). Save antigo fica
   // sem Veil e sem draft retroativo. A oferta é sempre a determinística do seed.

@@ -162,10 +162,11 @@ export class Match {
   constructor(
     seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     deck: string[] | null = null,
+    rules: MatchRules | null = null,
   ) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
-    this.rules = makeRules(this.seed);
+    this.rules = rules ?? makeRules(this.seed);
     this.deck = deck ? [...deck] : null;
     this.human = {
       id: "voce",

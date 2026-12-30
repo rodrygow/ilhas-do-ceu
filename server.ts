@@ -697,15 +697,31 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
   if (path === "/api/teams/opponent" && req.method === "POST") {
     const round = clampInt(body.round, 1, MAX_GHOST_ROUND);
     const ghosts = await loadTeams();
-    const classes = Array.isArray(body.classes)
-      ? body.classes.filter((x): x is string => typeof x === "string" && CLASSES.some((c) => c.id === x))
-      : [];
-    const races = Array.isArray(body.races)
-      ? body.races.filter((x): x is string => typeof x === "string" && DRAFT_RACES.some((r) => r.id === x))
-      : [];
-    if (classes.length === 0) classes.push(...CLASSES.map((c) => c.id));
-    if (races.length === 0) races.push(...DRAFT_RACES.map((r) => r.id));
-    const neutralId = str(body.neutralId) || undefined;
+    // Regras vem do cliente: exigem exatamente 3 classes, 3 racas de draft e
+    // 1 neutra validas; regras vazias/invalidas nao abrem o pool (sem ghost).
+    const rawClasses = Array.isArray(body.classes) ? body.classes : [];
+    const rawRaces = Array.isArray(body.races) ? body.races : [];
+    const classes = rawClasses.filter(
+      (x): x is string => typeof x === "string" && CLASSES.some((c) => c.id === x),
+    );
+    const races = rawRaces.filter(
+      (x): x is string => typeof x === "string" && DRAFT_RACES.some((r) => r.id === x),
+    );
+    const neutralId = str(body.neutralId);
+    const neutralOk =
+      !!neutralId &&
+      UNITS.some((u) => u.id === neutralId && !u.hero && u.cls === null && u.race === null);
+    if (
+      rawClasses.length !== 3 ||
+      new Set(classes).size !== 3 ||
+      classes.length !== 3 ||
+      rawRaces.length !== 3 ||
+      new Set(races).size !== 3 ||
+      races.length !== 3 ||
+      !neutralOk
+    ) {
+      return json({ team: null });
+    }
     const lastOpponent = str(body.lastOpponent).slice(0, 64) || null;
     const accMmr = normalizeMmr(acc!.mmr);
     let picked: GhostCandidate | null = null;

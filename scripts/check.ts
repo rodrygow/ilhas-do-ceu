@@ -749,6 +749,20 @@ console.log(
   assert(st.every((u, i) => u.uid === i + 1), "uids do time salvo sao renumerados");
   assert(st[1].unitId === "urso" && st[1].stars === 1 && (st[1].items ?? []).length === 0, "stars invalidas viram 1 e itens ruins somem");
   assert(sanitizeTeam(null).length === 0 && sanitizeTeam([{ unitId: "x" }]).length === 0, "time invalido vira vazio");
+  const stTok = sanitizeTeam([
+    { unitId: "ficha_esqueleto", stars: 1 },
+    { unitId: "ficha_broto", stars: 1 },
+    { unitId: "faisca", stars: 1 },
+  ]);
+  assert(stTok.length === 1 && stTok[0].unitId === "faisca", "sanitizeTeam rejeita fichas invocadas (ficha_esqueleto)");
+  const capTok = capGhostTeam(
+    [
+      { uid: 1, unitId: "ficha_esqueleto", stars: 3 },
+      { uid: 2, unitId: "faisca", stars: 1 },
+    ],
+    10,
+  );
+  assert(capTok.length === 1 && capTok[0].unitId === "faisca", "capGhostTeam remove fichas invocadas");
 
   // torneio: applyGhost troca o time do adversario desta rodada
   const tg = new Tournament(4242, { nickname: "Teste", avatar: "🦊", level: 1 }, starterDeck());
@@ -3312,5 +3326,88 @@ console.log("v1.3.18 ghost veilId ok: snapshot, badge do oponente e whitelist");
   const serverSrc = readFileSync("server.ts", "utf8");
   const exBlock = serverSrc.slice(serverSrc.indexOf("/api/fragments/exchange"));
   assert(exBlock.includes("isProvisionalCard(def.race)"), "troca de fragmentos recusa undead");
+}
+// 29) Blindagem pre-Undead: regras persistidas, fallback legado, fichas fora do save/ghost.
+{
+  const quiet = <T>(fn: () => T): T => {
+    const oe = console.error;
+    const ow = console.warn;
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      return fn();
+    } finally {
+      console.error = oe;
+      console.warn = ow;
+    }
+  };
+  const neutral = UNITS.find((u) => !u.hero && u.cls === null && u.race === null)!.id;
+  const altRules = {
+    classes: ["ladina", "guardiao", "feiticeira"] as ClassId[],
+    races: DRAFT_RACES.slice(0, 3).map((r) => r.id),
+    neutralId: neutral,
+  };
+  const tr = new Tournament(88801, { nickname: "Blind", avatar: "??", level: 1 }, starterDeck());
+  tr.startNextRound();
+  tr.match.rules = altRules;
+  const sv: any = JSON.parse(JSON.stringify(saveTournamentState(tr)));
+  assert(
+    sv.match.rules &&
+      sv.match.rules.classes.join(",") === altRules.classes.join(",") &&
+      sv.match.rules.races.join(",") === altRules.races.join(",") &&
+      sv.match.rules.neutralId === altRules.neutralId,
+    "save persiste as regras da partida",
+  );
+  const rr = restoreTournamentState(sv)!;
+  assert(
+    rr.match.rules.classes.join(",") === altRules.classes.join(",") &&
+      rr.match.rules.races.join(",") === altRules.races.join(",") &&
+      rr.match.rules.neutralId === altRules.neutralId,
+    "restore usa as regras persistidas",
+  );
+  const seedRules = makeRules(((88801 ^ 0x51ed270b) >>> 0) >>> 0);
+  const legacy: any = JSON.parse(JSON.stringify(sv));
+  delete legacy.match.rules;
+  const rLegacy = quiet(() => restoreTournamentState(legacy))!;
+  assert(
+    rLegacy.match.rules.classes.join(",") === seedRules.classes.join(",") &&
+      rLegacy.match.rules.races.join(",") === seedRules.races.join(",") &&
+      rLegacy.match.rules.neutralId === seedRules.neutralId,
+    "save legado sem rules cai nas regras derivadas do seed",
+  );
+  const badRules: any = JSON.parse(JSON.stringify(sv));
+  badRules.match.rules = { classes: ["ladina", "guardiao"], races: ["besta", "fera", "undead"], neutralId: neutral };
+  const rBadRules = quiet(() => restoreTournamentState(badRules))!;
+  assert(
+    rBadRules.match.rules.classes.join(",") === seedRules.classes.join(",") &&
+      rBadRules.match.rules.races.join(",") === seedRules.races.join(",") &&
+      !rBadRules.match.rules.races.includes("undead" as RaceId),
+    "rules invalidas/undead no save caem no fallback sem abrir undead",
+  );
+  const tokSave: any = JSON.parse(JSON.stringify(saveTournamentState(tr)));
+  tokSave.match.field = [
+    { uid: 700, unitId: "ficha_esqueleto", stars: 1 },
+    { uid: 701, unitId: "faisca", stars: 1 },
+  ];
+  tokSave.match.hand = [
+    { uid: 702, unitId: "ficha_broto", stars: 1 },
+    { uid: 703, unitId: "faisca", stars: 1 },
+  ];
+  tokSave.entrants.find((e: any) => !e.human).team = [
+    { uid: 704, unitId: "ficha_esqueleto", stars: 1 },
+    { uid: 705, unitId: "faisca", stars: 1 },
+  ];
+  const rTok = quiet(() => restoreTournamentState(tokSave))!;
+  const allIds = [
+    ...rTok.match.human.field.map((u) => u.unitId),
+    ...rTok.match.hand.map((u) => u.unitId),
+    ...rTok.entrants.flatMap((e) => e.team.map((u) => u.unitId)),
+  ];
+  assert(!allIds.some((id) => TOKEN_UNITS.some((t) => t.id === id)), "parseUnits rejeita fichas invocadas no save");
+  const srvShield = readFileSync("server.ts", "utf8");
+  assert(
+    srvShield.includes("rawClasses.length !== 3") && srvShield.includes("neutralOk"),
+    "server recusa regras vazias/invalidas no oponente",
+  );
 }
 console.log("undead Etapa B ok: nucleo desligado fora de regras, booster, colecao e troca de fragmentos");

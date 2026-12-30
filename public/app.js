@@ -1334,6 +1334,8 @@ var PORTAL_ID = "portal";
 var PORTAL_DISCARD_GOLD = 1;
 var BOT_GOLD_CAP = 9;
 var BOT_GOLD_CAP_FROM_ROUND = 10;
+var UNIT_ITEMS_CAP = 4;
+var ITEM_TRAY_CAP = 20;
 function sellGoldFor(stars) {
   return stars >= 3 ? 9 : stars === 2 ? 3 : SELL_GOLD;
 }
@@ -1398,6 +1400,7 @@ class Match {
   pendingPortals = [];
   portalOffer = null;
   portalChoices = new Map;
+  lastMergeBlockedReason = "";
   get portalPending() {
     return this.pendingPortals.length;
   }
@@ -1569,15 +1572,30 @@ class Match {
       return true;
     return this.copiesOf(unitId, 2) + Math.floor(copies1 / 3) >= 3;
   }
-  canBuy(index) {
+  canFitMergeItemsOnBuy(unitId) {
+    const copies = [...this.human.field, ...this.hand].filter((u) => u.unitId === unitId && u.stars < 3);
+    const carried = copies.reduce((n, u) => n + (u.items?.length ?? 0), 0);
+    const c1 = copies.filter((u) => u.stars === 1).length + 1;
+    const c2 = copies.filter((u) => u.stars === 2).length + Math.floor(c1 / 3);
+    return this.items.length + carried + Math.floor(c2 / 3) <= ITEM_TRAY_CAP;
+  }
+  buyBlockerReason(index) {
     const id = this.shop[index];
     if (!id)
-      return false;
+      return "Slot vazio.";
     if (this.gold < SHOP_CARD_COST)
-      return false;
+      return `Ouro insuficiente: cada carta custa ${SHOP_CARD_COST} de ouro`;
     if (this.hand.length < HAND_SIZE)
-      return true;
-    return this.wouldFuseOnBuy(id);
+      return null;
+    if (!this.wouldFuseOnBuy(id))
+      return "Mão cheia - venda ou posicione uma carta";
+    if (!this.canFitMergeItemsOnBuy(id)) {
+      return `Bandeja de itens cheia (${this.items.length}/${ITEM_TRAY_CAP}): equipe itens da bandeja para liberar espaço antes da fusão.`;
+    }
+    return null;
+  }
+  canBuy(index) {
+    return this.buyBlockerReason(index) === null;
   }
   buy(index) {
     if (!this.canBuy(index))
@@ -1611,6 +1629,7 @@ class Match {
     }
   }
   mergeHuman() {
+    this.lastMergeBlockedReason = "";
     let changed = true;
     while (changed) {
       changed = false;
@@ -1637,12 +1656,30 @@ class Match {
         const sorted = [...list].sort((a, b) => a.where === b.where ? a.idx - b.idx : a.where === "field" ? -1 : 1);
         const keep = sorted[0];
         const remove = sorted.slice(1, 3);
+        const newStars = keep.inst.stars + 1;
+        const returned = [];
+        for (const r of remove) {
+          if (r.inst.items && r.inst.items.length > 0)
+            returned.push(...r.inst.items);
+        }
+        const rewardCount = newStars === 3 ? 1 : 0;
+        if (this.items.length + returned.length + rewardCount > ITEM_TRAY_CAP) {
+          const need = returned.length + rewardCount;
+          this.lastMergeBlockedReason = `Bandeja de itens cheia (${this.items.length}/${ITEM_TRAY_CAP}): a fusão precisa de ${need} ${need === 1 ? "espaço" : "espaços"} para devolver itens. Equipe itens da bandeja para liberar espaço.`;
+          continue;
+        }
         const rmField = new Set(remove.filter((r) => r.where === "field").map((r) => r.idx));
         const rmHand = new Set(remove.filter((r) => r.where === "hand").map((r) => r.idx));
         this.human.field = this.human.field.filter((_, i) => !rmField.has(i));
         this.hand = this.hand.filter((_, i) => !rmHand.has(i));
-        keep.inst.stars = keep.inst.stars + 1;
-        if (keep.inst.stars === 2)
+        for (const r of remove) {
+          if (r.inst.items && r.inst.items.length > 0) {
+            this.items.push(...r.inst.items);
+            r.inst.items = [];
+          }
+        }
+        keep.inst.stars = newStars;
+        if (newStars === 2)
           this.grantPortal();
         else
           this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
@@ -1664,13 +1701,34 @@ class Match {
     this.flushPortals();
     return true;
   }
-  sell(where, index) {
+  sellBlockerReason(where, index) {
     const arr = where === "hand" ? this.hand : this.human.field;
     const inst = arr[index];
-    if (!inst || inst.unitId === PORTAL_ID || TOKEN_IDS.has(inst.unitId))
+    if (!inst)
+      return "Unidade não encontrada.";
+    if (inst.unitId === PORTAL_ID)
+      return "Portal não pode ser vendido.";
+    if (TOKEN_IDS.has(inst.unitId))
+      return "Fichas invocadas não podem ser vendidas.";
+    const carried = inst.items?.length ?? 0;
+    if (carried > 0 && this.items.length + carried > ITEM_TRAY_CAP) {
+      const free = Math.max(0, ITEM_TRAY_CAP - this.items.length);
+      return `A bandeja de itens está quase cheia (${this.items.length}/${ITEM_TRAY_CAP}): esta unidade carrega ${carried} ${carried === 1 ? "item" : "itens"} e só cabem ${free}. Equipe itens da bandeja antes de vender.`;
+    }
+    return null;
+  }
+  sell(where, index) {
+    if (this.sellBlockerReason(where, index) !== null)
       return false;
+    const arr = where === "hand" ? this.hand : this.human.field;
+    const inst = arr[index];
+    const carried = inst.items ? [...inst.items] : [];
     arr.splice(index, 1);
     this.gold += sellGoldFor(inst.stars);
+    if (carried.length > 0) {
+      inst.items = [];
+      this.items.push(...carried);
+    }
     this.flushPortals();
     return true;
   }
@@ -1845,6 +1903,9 @@ class Match {
     if ((inst.items ?? []).includes(itemId)) {
       return `${def.name} já usa ${it.name}. Cada unidade aceita um item de cada tipo.`;
     }
+    if ((inst.items ?? []).length >= UNIT_ITEMS_CAP) {
+      return `${def.name} já tem ${UNIT_ITEMS_CAP} itens. Desequipe um item para equipar outro.`;
+    }
     return null;
   }
   equipItem(itemIdx, fieldIdx) {
@@ -1856,22 +1917,66 @@ class Match {
     this.items.splice(itemIdx, 1);
     return true;
   }
-  autoEquipItems() {
-    let equipped = 0;
+  unequipBlockerReason(fieldIdx, itemIdx) {
+    const inst = this.human.field[fieldIdx];
+    if (!inst)
+      return "Unidade não encontrada no campo.";
+    const itemId = (inst.items ?? [])[itemIdx];
+    if (!itemId || !ITEM_BY_ID[itemId])
+      return "Item não encontrado na unidade.";
+    if (this.items.length >= ITEM_TRAY_CAP) {
+      return `A bandeja de itens está cheia (${this.items.length}/${ITEM_TRAY_CAP}). Equipe um item da bandeja antes de desequipar.`;
+    }
+    return null;
+  }
+  unequipItem(fieldIdx, itemIdx) {
+    if (this.unequipBlockerReason(fieldIdx, itemIdx) !== null)
+      return false;
+    const inst = this.human.field[fieldIdx];
+    const itemId = inst.items[itemIdx];
+    const rest = inst.items.filter((_, k) => k !== itemIdx);
+    if (rest.length > 0)
+      inst.items = rest;
+    else
+      delete inst.items;
+    this.items.push(itemId);
+    return true;
+  }
+  autoEquipPlan() {
+    const plan = [];
+    const tray = [...this.items];
+    const field = this.human.field.map((u) => ({ ...u, items: [...u.items ?? []] }));
     let guard = 0;
-    while (this.items.length > 0 && guard++ < 40) {
+    while (tray.length > 0 && guard++ < 40) {
       let done = false;
-      for (let ii = 0;ii < this.items.length && !done; ii++) {
-        for (let fi = 0;fi < this.human.field.length; fi++) {
-          if (this.equipItem(ii, fi)) {
-            equipped++;
-            done = true;
-            break;
-          }
+      for (let ii = 0;ii < tray.length && !done; ii++) {
+        const itemId = tray[ii];
+        for (let fi = 0;fi < field.length; fi++) {
+          const inst = field[fi];
+          const def = UNIT_BY_ID[inst.unitId];
+          if (!def || !canEquip(itemId, inst.unitId))
+            continue;
+          const items = inst.items ?? [];
+          if (items.includes(itemId) || items.length >= UNIT_ITEMS_CAP)
+            continue;
+          inst.items = [...items, itemId];
+          tray.splice(ii, 1);
+          plan.push({ itemId, fieldIdx: fi });
+          done = true;
+          break;
         }
       }
       if (!done)
         break;
+    }
+    return plan;
+  }
+  autoEquipItems() {
+    let equipped = 0;
+    for (const step of this.autoEquipPlan()) {
+      const ii = this.items.indexOf(step.itemId);
+      if (ii >= 0 && this.equipItem(ii, step.fieldIdx))
+        equipped++;
     }
     return equipped;
   }
@@ -2882,7 +2987,7 @@ function parseUnits(raw, max, allowPortal = false, label = "unidades") {
     if (startDamage !== null && startDamage > 0)
       inst.startDamage = startDamage;
     if (Array.isArray(r.items) && r.items.length > 0) {
-      const items = r.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 4);
+      const items = r.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, UNIT_ITEMS_CAP);
       if (items.length > 0)
         inst.items = items;
     }
@@ -2938,7 +3043,7 @@ function restoreTournamentState(raw) {
     salvageLog("campo inválido");
     field = [];
   }
-  const items = Array.isArray(m.items) ? m.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, 20) : [];
+  const items = Array.isArray(m.items) ? m.items.filter((x) => typeof x === "string" && !!ITEM_BY_ID[x]).slice(0, ITEM_TRAY_CAP) : [];
   let deck = null;
   if (Array.isArray(m.deck)) {
     deck = m.deck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 10);
@@ -3927,15 +4032,12 @@ function commit() {
 }
 function tryBuy(i) {
   if (match.buy(i)) {
-    gameMsg = "";
+    gameMsg = match.lastMergeBlockedReason;
     sel = null;
     commit();
     return;
   }
-  const id = match.shop[i];
-  const poor = !!id && match.gold < SHOP_CARD_COST;
-  const full = !!id && !poor && match.hand.length >= HAND_SIZE;
-  gameMsg = poor ? `Ouro insuficiente: cada carta custa ${SHOP_CARD_COST} de ouro` : full ? "Mão cheia — venda ou posicione uma carta" : "";
+  gameMsg = match.buyBlockerReason(i) ?? "";
   render();
 }
 async function backToHome() {
@@ -4272,6 +4374,11 @@ function fieldHtml() {
     const def = UNIT_BY_ID[inst.unitId];
     const f = makeFighter(inst);
     const sb = synergyBonusFor(field, inst);
+    const ownItems = inst.items ?? [];
+    const itemsHtml = ownItems.length ? `<div class="item-chips">${ownItems.map((id, k) => {
+      const it = ITEM_BY_ID[id];
+      return `<button type="button" class="btn tiny item-chip-btn" draggable="false" data-act="unequip-item" data-i="${i}" data-k="${k}" title="Desequipar ${esc(it.name)} e devolver para a bandeja" ${fighting ? "disabled" : ""}>${it.icon}<span class="item-x">×</span></button>`;
+    }).join("")}</div>` : "";
     cards.push(`<div class="card onfield draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="field" data-drop="field" data-i="${i}" data-act="pick-field">
       <span class="pos">${i + 1}</span>
       ${artHtml(inst.unitId, def.icon, def.art)}
@@ -4281,7 +4388,7 @@ function fieldHtml() {
       ${keywordsHtml(f.keywords)}
       ${abilityHtml(def)}
       ${abilityDescHtml(def)}
-      ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
+      ${itemsHtml}
       <div class="move-btns">
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
         <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
@@ -4358,11 +4465,14 @@ function itemModalHtml() {
     return "";
   const options = match.human.field.map((inst, fi) => {
     const def = UNIT_BY_ID[inst.unitId];
-    const blocked = match.items[i] ? match.equipBlockerReason(i, fi) : null;
+    const blocked = match.equipBlockerReason(i, fi);
     const meta = `${def.name}${(inst.items ?? []).length ? ` · ${itemChips(inst.items ?? [])}` : ""}`;
-    return `<button type="button" class="btn modal-equip-btn" data-act="equip-modal-item" data-i="${fi}" ${blocked ? "disabled" : ""}>
-        Equipar em ${esc(def.name)} <span class="muted">${blocked ? esc(blocked) : meta}</span>
-      </button>`;
+    return `<div class="modal-equip-option">
+        <button type="button" class="btn modal-equip-btn" data-act="equip-modal-item" data-i="${fi}" ${blocked ? "disabled" : ""}>
+          Equipar em ${esc(def.name)} <span class="muted">${blocked ? "Indisponível" : meta}</span>
+        </button>
+        ${blocked ? `<div class="msg err item-block-reason" role="alert">${esc(blocked)}</div>` : ""}
+      </div>`;
   }).join("");
   return `<div class="overlay"><div class="overlay-card item-modal">
     <h2><span class="item-icon">${it.icon}</span> ${esc(it.name)}</h2>
@@ -4376,11 +4486,22 @@ function itemModalHtml() {
 function fightReminderHtml() {
   const n = match.items.length;
   const names = match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ");
+  const plan = match.autoEquipPlan();
+  const planHtml = plan.length ? `<ul class="item-plan">${plan.map((step) => {
+    const it = ITEM_BY_ID[step.itemId];
+    const inst = match.human.field[step.fieldIdx];
+    const def = inst ? UNIT_BY_ID[inst.unitId] : null;
+    return `<li>${it?.icon ?? ""} <b>${esc(it?.name ?? step.itemId)}</b> → ${esc(def?.name ?? "unidade")} (espaço ${step.fieldIdx + 1})</li>`;
+  }).join("")}</ul>` : `<p class="muted">Nenhum item tem unidade compatível agora; eles continuarão na bandeja.</p>`;
+  const left = n - plan.length;
   return `<div class="overlay"><div class="overlay-card item-modal confirm-modal">
     <h2>Você tem ${n} ${n === 1 ? "item" : "itens"} sem equipar</h2>
     <p>Itens na bandeja: <b>${esc(names)}</b>. Itens não equipados não ajudam no combate.</p>
+    <p><b>Equipar agora vai equipar:</b></p>
+    ${planHtml}
+    ${left > 0 ? `<p class="muted">${left} ${left === 1 ? "item ficará" : "itens ficarão"} na bandeja (sem unidade compatível ou sem espaço).</p>` : ""}
     <div class="actions">
-      <button class="btn primary" data-act="reminder-equip">Equipar agora</button>
+      <button class="btn primary" data-act="reminder-equip">Equipar agora${plan.length ? ` (${plan.length})` : ""}</button>
       <button class="btn" data-act="reminder-fight">Lutar mesmo assim</button>
       <button class="btn" data-act="reminder-cancel">Voltar</button>
     </div>
@@ -5251,6 +5372,23 @@ document.addEventListener("click", (ev) => {
       sel = null;
       render();
       break;
+    case "unequip-item": {
+      if (fighting || view !== "recruit") {
+        render();
+        break;
+      }
+      const k = Number(el.dataset.k);
+      const blocked = match.unequipBlockerReason(i, k);
+      if (!blocked && match.unequipItem(i, k)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else {
+        gameMsg = blocked ?? "Não foi possível desequipar o item.";
+        render();
+      }
+      break;
+    }
     case "equip-modal-item": {
       if (itemOpenIdx === null)
         break;
@@ -5272,7 +5410,7 @@ document.addEventListener("click", (ev) => {
       const n = match.autoEquipItems();
       if (match.items.length > 0) {
         const left = match.items.length;
-        gameMsg = `Equipei ${n} ${n === 1 ? "item" : "itens"}. Sobraram ${left} ${left === 1 ? "item sem unidade compatível" : "itens sem unidade compatível"} no campo: ${match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ")}.`;
+        gameMsg = `Equipei ${n} ${n === 1 ? "item" : "itens"}. Sobraram ${left} ${left === 1 ? "item sem unidade compatível ou sem espaço" : "itens sem unidade compatível ou sem espaço"} na bandeja: ${match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ")}.`;
         commit();
         break;
       }
@@ -5401,7 +5539,7 @@ document.addEventListener("click", (ev) => {
       break;
     case "pick-portal-card":
       if (match.choosePortal(el.dataset.v ?? "")) {
-        gameMsg = "";
+        gameMsg = match.lastMergeBlockedReason;
         sel = null;
         commit();
       } else
@@ -5430,16 +5568,20 @@ document.addEventListener("click", (ev) => {
         gameMsg = "";
         sel = null;
         commit();
-      } else
+      } else {
+        gameMsg = match.sellBlockerReason("hand", i) ?? "";
         render();
+      }
       break;
     case "sell-field":
       if (match.sell("field", i)) {
         gameMsg = "";
         sel = null;
         commit();
-      } else
+      } else {
+        gameMsg = match.sellBlockerReason("field", i) ?? "";
         render();
+      }
       break;
     case "refresh":
       if (match.refresh()) {

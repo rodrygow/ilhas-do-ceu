@@ -838,19 +838,12 @@ function commit(): void {
 // Compra da loja: com mão cheia sem fusão, avisa e não gasta ouro.
 function tryBuy(i: number): void {
   if (match.buy(i)) {
-    gameMsg = "";
+    gameMsg = match.lastMergeBlockedReason;
     sel = null;
     commit();
     return;
   }
-  const id = match.shop[i];
-  const poor = !!id && match.gold < SHOP_CARD_COST;
-  const full = !!id && !poor && match.hand.length >= HAND_SIZE;
-  gameMsg = poor
-    ? `Ouro insuficiente: cada carta custa ${SHOP_CARD_COST} de ouro`
-    : full
-      ? "Mão cheia — venda ou posicione uma carta"
-      : "";
+  gameMsg = match.buyBlockerReason(i) ?? "";
   render();
 }
 
@@ -1232,6 +1225,15 @@ function fieldHtml(): string {
     const def = UNIT_BY_ID[inst.unitId];
     const f = makeFighter(inst);
     const sb = synergyBonusFor(field, inst);
+    const ownItems = inst.items ?? [];
+    const itemsHtml = ownItems.length
+      ? `<div class="item-chips">${ownItems
+          .map((id, k) => {
+            const it = ITEM_BY_ID[id];
+            return `<button type="button" class="btn tiny item-chip-btn" draggable="false" data-act="unequip-item" data-i="${i}" data-k="${k}" title="Desequipar ${esc(it.name)} e devolver para a bandeja" ${fighting ? "disabled" : ""}>${it.icon}<span class="item-x">×</span></button>`;
+          })
+          .join("")}</div>`
+      : "";
     cards.push(`<div class="card onfield draggable rar-${def.rarity}${selCls}" draggable="true" data-drag="field" data-drop="field" data-i="${i}" data-act="pick-field">
       <span class="pos">${i + 1}</span>
       ${artHtml(inst.unitId, def.icon, def.art)}
@@ -1241,7 +1243,7 @@ function fieldHtml(): string {
       ${keywordsHtml(f.keywords)}
       ${abilityHtml(def)}
       ${abilityDescHtml(def)}
-      ${f.items.length ? `<div class="item-chips">${itemChips(f.items)}</div>` : ""}
+      ${itemsHtml}
       <div class="move-btns">
         <button class="btn tiny" data-act="field-left" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Mover para a esquerda">◀</button>
         <button class="btn tiny" data-act="field-right" data-i="${i}" ${i >= field.length - 1 ? "disabled" : ""} title="Mover para a direita">▶</button>
@@ -1323,11 +1325,14 @@ function itemModalHtml(): string {
   const options = match.human.field
     .map((inst, fi) => {
       const def = UNIT_BY_ID[inst.unitId];
-      const blocked = match.items[i] ? match.equipBlockerReason(i, fi) : null;
+      const blocked = match.equipBlockerReason(i, fi);
       const meta = `${def.name}${(inst.items ?? []).length ? ` · ${itemChips(inst.items ?? [])}` : ""}`;
-      return `<button type="button" class="btn modal-equip-btn" data-act="equip-modal-item" data-i="${fi}" ${blocked ? "disabled" : ""}>
-        Equipar em ${esc(def.name)} <span class="muted">${blocked ? esc(blocked) : meta}</span>
-      </button>`;
+      return `<div class="modal-equip-option">
+        <button type="button" class="btn modal-equip-btn" data-act="equip-modal-item" data-i="${fi}" ${blocked ? "disabled" : ""}>
+          Equipar em ${esc(def.name)} <span class="muted">${blocked ? "Indisponível" : meta}</span>
+        </button>
+        ${blocked ? `<div class="msg err item-block-reason" role="alert">${esc(blocked)}</div>` : ""}
+      </div>`;
     })
     .join("");
   return `<div class="overlay"><div class="overlay-card item-modal">
@@ -1344,11 +1349,26 @@ function itemModalHtml(): string {
 function fightReminderHtml(): string {
   const n = match.items.length;
   const names = match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ");
+  const plan = match.autoEquipPlan();
+  const planHtml = plan.length
+    ? `<ul class="item-plan">${plan
+        .map((step) => {
+          const it = ITEM_BY_ID[step.itemId];
+          const inst = match.human.field[step.fieldIdx];
+          const def = inst ? UNIT_BY_ID[inst.unitId] : null;
+          return `<li>${it?.icon ?? ""} <b>${esc(it?.name ?? step.itemId)}</b> → ${esc(def?.name ?? "unidade")} (espaço ${step.fieldIdx + 1})</li>`;
+        })
+        .join("")}</ul>`
+    : `<p class="muted">Nenhum item tem unidade compatível agora; eles continuarão na bandeja.</p>`;
+  const left = n - plan.length;
   return `<div class="overlay"><div class="overlay-card item-modal confirm-modal">
     <h2>Você tem ${n} ${n === 1 ? "item" : "itens"} sem equipar</h2>
     <p>Itens na bandeja: <b>${esc(names)}</b>. Itens não equipados não ajudam no combate.</p>
+    <p><b>Equipar agora vai equipar:</b></p>
+    ${planHtml}
+    ${left > 0 ? `<p class="muted">${left} ${left === 1 ? "item ficará" : "itens ficarão"} na bandeja (sem unidade compatível ou sem espaço).</p>` : ""}
     <div class="actions">
-      <button class="btn primary" data-act="reminder-equip">Equipar agora</button>
+      <button class="btn primary" data-act="reminder-equip">Equipar agora${plan.length ? ` (${plan.length})` : ""}</button>
       <button class="btn" data-act="reminder-fight">Lutar mesmo assim</button>
       <button class="btn" data-act="reminder-cancel">Voltar</button>
     </div>
@@ -2299,6 +2319,23 @@ document.addEventListener("click", (ev) => {
       sel = null;
       render();
       break;
+    case "unequip-item": {
+      if (fighting || view !== "recruit") {
+        render();
+        break;
+      }
+      const k = Number(el.dataset.k);
+      const blocked = match.unequipBlockerReason(i, k);
+      if (!blocked && match.unequipItem(i, k)) {
+        gameMsg = "";
+        sel = null;
+        commit();
+      } else {
+        gameMsg = blocked ?? "Não foi possível desequipar o item.";
+        render();
+      }
+      break;
+    }
     case "equip-modal-item": {
       if (itemOpenIdx === null) break;
       const blocked = match.items[itemOpenIdx] ? match.equipBlockerReason(itemOpenIdx, i) : "Esse item não está mais na bandeja.";
@@ -2319,7 +2356,7 @@ document.addEventListener("click", (ev) => {
       const n = match.autoEquipItems();
       if (match.items.length > 0) {
         const left = match.items.length;
-        gameMsg = `Equipei ${n} ${n === 1 ? "item" : "itens"}. Sobraram ${left} ${left === 1 ? "item sem unidade compatível" : "itens sem unidade compatível"} no campo: ${match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ")}.`;
+        gameMsg = `Equipei ${n} ${n === 1 ? "item" : "itens"}. Sobraram ${left} ${left === 1 ? "item sem unidade compatível ou sem espaço" : "itens sem unidade compatível ou sem espaço"} na bandeja: ${match.items.map((id) => ITEM_BY_ID[id]?.name ?? id).join(", ")}.`;
         commit();
         break;
       }
@@ -2443,7 +2480,7 @@ document.addEventListener("click", (ev) => {
       break;
     case "pick-portal-card":
       if (match.choosePortal(el.dataset.v ?? "")) {
-        gameMsg = "";
+        gameMsg = match.lastMergeBlockedReason;
         sel = null;
         commit();
       } else render();
@@ -2470,14 +2507,20 @@ document.addEventListener("click", (ev) => {
         gameMsg = "";
         sel = null;
         commit();
-      } else render();
+      } else {
+        gameMsg = match.sellBlockerReason("hand", i) ?? "";
+        render();
+      }
       break;
     case "sell-field":
       if (match.sell("field", i)) {
         gameMsg = "";
         sel = null;
         commit();
-      } else render();
+      } else {
+        gameMsg = match.sellBlockerReason("field", i) ?? "";
+        render();
+      }
       break;
     case "refresh":
       if (match.refresh()) {

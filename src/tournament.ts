@@ -17,7 +17,7 @@ import {
   type ItemId,
   type UnitInst,
 } from "./core";
-import { HAND_SIZE, Match, PORTAL_ID, SHOP_SIZE, botDeckFor, botTeamFor, legacyShopLevel, unitPower } from "./game";
+import { HAND_SIZE, ITEM_TRAY_CAP, Match, PORTAL_ID, SHOP_SIZE, UNIT_ITEMS_CAP, botDeckFor, botTeamFor, legacyShopLevel, unitPower } from "./game";
 import { capGhostTeam, type GhostTeam } from "./ghosts";
 import { coinReward, xpReward, type TournamentSummary } from "./account";
 import { isVeilId, veilDraftForSeed } from "./veils";
@@ -784,7 +784,7 @@ function parseUnits(raw: unknown, max: number, allowPortal = false, label = "uni
     const startDamage = intIn(r.startDamage, 0, 9);
     if (startDamage !== null && startDamage > 0) inst.startDamage = startDamage;
     if (Array.isArray(r.items) && r.items.length > 0) {
-      const items = r.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, 4);
+      const items = r.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, UNIT_ITEMS_CAP);
       if (items.length > 0) inst.items = items;
     }
     out.push(inst);
@@ -838,7 +838,7 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
     field = [];
   }
   const items = Array.isArray(m.items)
-    ? m.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, 20)
+    ? m.items.filter((x): x is ItemId => typeof x === "string" && !!ITEM_BY_ID[x as ItemId]).slice(0, ITEM_TRAY_CAP)
     : [];
   let deck: string[] | null = null;
   if (Array.isArray(m.deck)) {

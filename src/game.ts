@@ -72,6 +72,9 @@ export const PORTAL_DISCARD_GOLD = 1;
 // Teto de ouro por rodada para os robôs a partir da rodada 10.
 export const BOT_GOLD_CAP = 9;
 export const BOT_GOLD_CAP_FROM_ROUND = 10;
+// Limites de itens iguais aos do save/restore: nada some ao recarregar.
+export const UNIT_ITEMS_CAP = 4; // itens equipados por unidade
+export const ITEM_TRAY_CAP = 20; // itens na bandeja
 
 // Ouro ao vender uma carta: ★ = 1, ★★ = 3, ★★★ = 9.
 export function sellGoldFor(stars: number): number {
@@ -149,6 +152,7 @@ export class Match {
   pendingPortals: { uid: number; choices: string[] }[] = []; // Portais esperando espaço na mão, em ordem
   portalOffer: { uid: number; choices: string[] } | null = null; // escolha do Portal aberta
   portalChoices = new Map<number, string[]>(); // opções sorteadas por Portal (não muda ao fechar/abrir)
+  lastMergeBlockedReason = ""; // aviso quando uma fusão é adiada porque a bandeja de itens está cheia
 
   // Quantidade de Portais pendentes (fora da mão).
   get portalPending(): number {
@@ -356,12 +360,31 @@ export class Match {
     return this.copiesOf(unitId, 2) + Math.floor(copies1 / 3) >= 3;
   }
 
-  canBuy(index: number): boolean {
+  // Espaço na bandeja para devolver itens das cópias consumidas e o prêmio da fusão.
+  // Conservador: conta também os itens das cópias mantidas.
+  private canFitMergeItemsOnBuy(unitId: string): boolean {
+    const copies = [...this.human.field, ...this.hand].filter((u) => u.unitId === unitId && u.stars < 3);
+    const carried = copies.reduce((n, u) => n + (u.items?.length ?? 0), 0);
+    const c1 = copies.filter((u) => u.stars === 1).length + 1;
+    const c2 = copies.filter((u) => u.stars === 2).length + Math.floor(c1 / 3);
+    return this.items.length + carried + Math.floor(c2 / 3) <= ITEM_TRAY_CAP;
+  }
+
+  // Motivo visível quando a compra não pode ser feita (null = pode).
+  buyBlockerReason(index: number): string | null {
     const id = this.shop[index];
-    if (!id) return false;
-    if (this.gold < SHOP_CARD_COST) return false;
-    if (this.hand.length < HAND_SIZE) return true;
-    return this.wouldFuseOnBuy(id);
+    if (!id) return "Slot vazio.";
+    if (this.gold < SHOP_CARD_COST) return `Ouro insuficiente: cada carta custa ${SHOP_CARD_COST} de ouro`;
+    if (this.hand.length < HAND_SIZE) return null;
+    if (!this.wouldFuseOnBuy(id)) return "Mão cheia - venda ou posicione uma carta";
+    if (!this.canFitMergeItemsOnBuy(id)) {
+      return `Bandeja de itens cheia (${this.items.length}/${ITEM_TRAY_CAP}): equipe itens da bandeja para liberar espaço antes da fusão.`;
+    }
+    return null;
+  }
+
+  canBuy(index: number): boolean {
+    return this.buyBlockerReason(index) === null;
   }
 
   buy(index: number): boolean {
@@ -401,6 +424,7 @@ export class Match {
   // Junta 3 cópias iguais (mão + campo). A unidade mantida prefere estar no campo.
   // Cada evolução de estrela dá um item: Máscara (Ladina) ou Bônus.
   mergeHuman(): void {
+    this.lastMergeBlockedReason = "";
     let changed = true;
     while (changed) {
       changed = false;
@@ -425,13 +449,31 @@ export class Match {
         );
         const keep = sorted[0];
         const remove = sorted.slice(1, 3);
+        const newStars = (keep.inst.stars + 1) as 2 | 3;
+        // Itens das cópias consumidas voltam para a bandeja; adia a fusão se não couber.
+        const returned: ItemId[] = [];
+        for (const r of remove) {
+          if (r.inst.items && r.inst.items.length > 0) returned.push(...r.inst.items);
+        }
+        const rewardCount = newStars === 3 ? 1 : 0;
+        if (this.items.length + returned.length + rewardCount > ITEM_TRAY_CAP) {
+          const need = returned.length + rewardCount;
+          this.lastMergeBlockedReason = `Bandeja de itens cheia (${this.items.length}/${ITEM_TRAY_CAP}): a fusão precisa de ${need} ${need === 1 ? "espaço" : "espaços"} para devolver itens. Equipe itens da bandeja para liberar espaço.`;
+          continue;
+        }
         const rmField = new Set(remove.filter((r) => r.where === "field").map((r) => r.idx));
         const rmHand = new Set(remove.filter((r) => r.where === "hand").map((r) => r.idx));
         this.human.field = this.human.field.filter((_, i) => !rmField.has(i));
         this.hand = this.hand.filter((_, i) => !rmHand.has(i));
-        keep.inst.stars = (keep.inst.stars + 1) as 2 | 3;
+        for (const r of remove) {
+          if (r.inst.items && r.inst.items.length > 0) {
+            this.items.push(...r.inst.items);
+            r.inst.items = [];
+          }
+        }
+        keep.inst.stars = newStars;
         // Fusão para ★★ dá um Portal no lugar do item; para ★★★ dá o item normal.
-        if (keep.inst.stars === 2) this.grantPortal();
+        if (newStars === 2) this.grantPortal();
         else this.items.push(itemRewardFor(keep.inst.unitId, this.rand));
         changed = true;
         break;
@@ -453,13 +495,34 @@ export class Match {
     return true;
   }
 
-  // Vender carta da mão ou do campo: ★ = 1, ★★ = 3, ★★★ = 9. Portal não vende.
-  sell(where: "hand" | "field", index: number): boolean {
+  // Motivo visível quando a carta não pode ser vendida (null = pode).
+  sellBlockerReason(where: "hand" | "field", index: number): string | null {
     const arr = where === "hand" ? this.hand : this.human.field;
     const inst = arr[index];
-    if (!inst || inst.unitId === PORTAL_ID || TOKEN_IDS.has(inst.unitId)) return false;
+    if (!inst) return "Unidade não encontrada.";
+    if (inst.unitId === PORTAL_ID) return "Portal não pode ser vendido.";
+    if (TOKEN_IDS.has(inst.unitId)) return "Fichas invocadas não podem ser vendidas.";
+    const carried = inst.items?.length ?? 0;
+    if (carried > 0 && this.items.length + carried > ITEM_TRAY_CAP) {
+      const free = Math.max(0, ITEM_TRAY_CAP - this.items.length);
+      return `A bandeja de itens está quase cheia (${this.items.length}/${ITEM_TRAY_CAP}): esta unidade carrega ${carried} ${carried === 1 ? "item" : "itens"} e só cabem ${free}. Equipe itens da bandeja antes de vender.`;
+    }
+    return null;
+  }
+
+  // Vender carta da mão ou do campo: ★ = 1, ★★ = 3, ★★★ = 9. Portal não vende.
+  // Itens equipados voltam para a bandeja (bloqueia se não couber).
+  sell(where: "hand" | "field", index: number): boolean {
+    if (this.sellBlockerReason(where, index) !== null) return false;
+    const arr = where === "hand" ? this.hand : this.human.field;
+    const inst = arr[index]!;
+    const carried = inst.items ? [...inst.items] : [];
     arr.splice(index, 1);
     this.gold += sellGoldFor(inst.stars);
+    if (carried.length > 0) {
+      inst.items = [];
+      this.items.push(...carried);
+    }
     this.flushPortals();
     return true;
   }
@@ -637,6 +700,9 @@ export class Match {
     if ((inst.items ?? []).includes(itemId)) {
       return `${def.name} já usa ${it.name}. Cada unidade aceita um item de cada tipo.`;
     }
+    if ((inst.items ?? []).length >= UNIT_ITEMS_CAP) {
+      return `${def.name} já tem ${UNIT_ITEMS_CAP} itens. Desequipe um item para equipar outro.`;
+    }
     return null;
   }
 
@@ -650,22 +716,64 @@ export class Match {
     return true;
   }
 
-  // Equipa o máximo possível dos itens da bandeja no primeiro aliado elegível.
-  autoEquipItems(): number {
-    let equipped = 0;
+  // Motivo visível quando um item equipado não pode voltar para a bandeja (null = pode).
+  unequipBlockerReason(fieldIdx: number, itemIdx: number): string | null {
+    const inst = this.human.field[fieldIdx];
+    if (!inst) return "Unidade não encontrada no campo.";
+    const itemId = (inst.items ?? [])[itemIdx];
+    if (!itemId || !ITEM_BY_ID[itemId]) return "Item não encontrado na unidade.";
+    if (this.items.length >= ITEM_TRAY_CAP) {
+      return `A bandeja de itens está cheia (${this.items.length}/${ITEM_TRAY_CAP}). Equipe um item da bandeja antes de desequipar.`;
+    }
+    return null;
+  }
+
+  // Tira o item da unidade e devolve para a bandeja (fora de combate). Não duplica nem perde.
+  unequipItem(fieldIdx: number, itemIdx: number): boolean {
+    if (this.unequipBlockerReason(fieldIdx, itemIdx) !== null) return false;
+    const inst = this.human.field[fieldIdx]!;
+    const itemId = inst.items![itemIdx]!;
+    const rest = inst.items!.filter((_, k) => k !== itemIdx);
+    if (rest.length > 0) inst.items = rest;
+    else delete inst.items;
+    this.items.push(itemId);
+    return true;
+  }
+
+  // Simulação do "Equipar agora": mesma ordem e regras de autoEquipItems, sem alterar nada.
+  autoEquipPlan(): { itemId: ItemId; fieldIdx: number }[] {
+    const plan: { itemId: ItemId; fieldIdx: number }[] = [];
+    const tray = [...this.items];
+    const field = this.human.field.map((u) => ({ ...u, items: [...(u.items ?? [])] }));
     let guard = 0;
-    while (this.items.length > 0 && guard++ < 40) {
+    while (tray.length > 0 && guard++ < 40) {
       let done = false;
-      for (let ii = 0; ii < this.items.length && !done; ii++) {
-        for (let fi = 0; fi < this.human.field.length; fi++) {
-          if (this.equipItem(ii, fi)) {
-            equipped++;
-            done = true;
-            break;
-          }
+      for (let ii = 0; ii < tray.length && !done; ii++) {
+        const itemId = tray[ii]!;
+        for (let fi = 0; fi < field.length; fi++) {
+          const inst = field[fi]!;
+          const def = UNIT_BY_ID[inst.unitId];
+          if (!def || !canEquip(itemId, inst.unitId)) continue;
+          const items = inst.items ?? [];
+          if (items.includes(itemId) || items.length >= UNIT_ITEMS_CAP) continue;
+          inst.items = [...items, itemId];
+          tray.splice(ii, 1);
+          plan.push({ itemId, fieldIdx: fi });
+          done = true;
+          break;
         }
       }
       if (!done) break;
+    }
+    return plan;
+  }
+
+  // Equipa o máximo possível dos itens da bandeja no primeiro aliado elegível.
+  autoEquipItems(): number {
+    let equipped = 0;
+    for (const step of this.autoEquipPlan()) {
+      const ii = this.items.indexOf(step.itemId);
+      if (ii >= 0 && this.equipItem(ii, step.fieldIdx)) equipped++;
     }
     return equipped;
   }

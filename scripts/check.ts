@@ -25,11 +25,12 @@ import {
   synergyPanelFor,
   unitsForRules,
   type ClassId,
+  type ItemId,
   type RaceId,
   type UnitInst,
 } from "../src/core";
 import { AVATAR_ART_IDS, AVATAR_ART_PREFIX, NAV_ICONS, UNIT_ART, avatarArtFile, avatarArtValue } from "../src/art";
-import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, Match, PORTAL_DISCARD_GOLD, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UPGRADE_BASE_COST, botTeamFor, fightNeedsItemReminder, goldForRound, playNeedsConfirm, sellGoldFor, upgradeCostFor } from "../src/game";
+import { BOT_GOLD_CAP, BOT_GOLD_CAP_FROM_ROUND, FIELD_SIZE, HAND_SIZE, ITEM_TRAY_CAP, Match, PORTAL_DISCARD_GOLD, PORTAL_ID, REFRESH_COST, SELL_GOLD, SHOP_CARD_COST, SHOP_WEIGHTS, UNIT_ITEMS_CAP, UPGRADE_BASE_COST, botTeamFor, fightNeedsItemReminder, goldForRound, playNeedsConfirm, sellGoldFor, upgradeCostFor } from "../src/game";
 import {
   GROUP_ROUNDS,
   GROUP_SIZE,
@@ -2791,6 +2792,12 @@ console.log("v1.3.15 ok: manifesto de artes, icones e avatares confere com os ar
   const dup = gi.equipBlockerReason(2, 0);
   assert(!!dup && dup.includes("já usa"), "equipar duplicado mostra motivo visivel");
   assert(!gi.equipItem(2, 0) && gi.items.length === 3, "duplicado nao equipa e o item fica na bandeja");
+  const plan = gi.autoEquipPlan();
+  assert(
+    plan.length === 2 && plan[0].itemId === "forca" && plan[0].fieldIdx === 0 && plan[1].itemId === "forca" && plan[1].fieldIdx === 1,
+    "previa do Equipar agora mostra itens e destinos",
+  );
+  assert(gi.items.length === 3 && gi.human.field[1].items === undefined, "previa nao altera a bandeja nem o campo");
   const equipped = gi.autoEquipItems();
   assert(equipped === 2 && gi.items.length === 1 && gi.items[0] === "mascara", "Equipar agora equipa o possivel e mantem o item sem alvo");
   const gi2 = new Match(322);
@@ -2801,6 +2808,89 @@ console.log("v1.3.15 ok: manifesto de artes, icones e avatares confere com os ar
   assert(equipped2 === 0 && gi2.items.length === 1 && gi2.items[0] === "mascara", "autoEquip nao descarta item sem alvo");
   assert(!fightNeedsItemReminder({ items: [] } as unknown as Match), "sem item nao pede lembrete");
 
+  // Itens: desequipar devolve a bandeja sem duplicar; venda e fusão devolvem itens; bandeja cheia bloqueia.
+  const gu = new Match(323);
+  gu.startRound();
+  gu.human.field = [{ uid: 1, unitId: "faisca", stars: 1, items: ["mascara", "forca"] }];
+  gu.items = ["vigor"];
+  assert(gu.unequipBlockerReason(0, 1) === null && gu.unequipItem(0, 1), "desequipa item da unidade para a bandeja");
+  assert(gu.items.length === 2 && gu.items.includes("forca") && gu.items.includes("vigor"), "bandeja recebe o item desequipado");
+  assert((gu.human.field[0].items ?? []).join(",") === "mascara", "unidade mantem so os itens nao desequipados");
+  assert(gu.unequipItem(0, 0) && gu.items.length === 3 && !(gu.human.field[0].items?.length), "desequipar o ultimo item limpa a unidade");
+  assert(!gu.unequipItem(0, 0) && gu.items.length === 3, "desequipar item inexistente nao duplica nem altera a bandeja");
+
+  const gs = new Match(324);
+  gs.startRound();
+  gs.human.field = [{ uid: 1, unitId: "faisca", stars: 2, items: ["mascara", "forca"] }];
+  gs.items = ["vigor"];
+  const goldBeforeSale = gs.gold;
+  assert(gs.sellBlockerReason("field", 0) === null && gs.sell("field", 0), "vende unidade com itens quando cabe na bandeja");
+  assert(gs.human.field.length === 0 && gs.gold === goldBeforeSale + sellGoldFor(2), "venda paga o ouro e remove a unidade");
+  assert(gs.items.join(",") === "vigor,mascara,forca", "venda devolve os itens equipados para a bandeja");
+
+  const gfull = new Match(325);
+  gfull.startRound();
+  gfull.human.field = [{ uid: 1, unitId: "faisca", stars: 1, items: ["mascara", "forca"] }];
+  gfull.items = Array.from({ length: ITEM_TRAY_CAP }, () => "vigor" as ItemId);
+  const fullGold = gfull.gold;
+  const fullBlock = gfull.sellBlockerReason("field", 0);
+  assert(!!fullBlock && fullBlock.includes("bandeja"), "venda avisa quando a bandeja nao tem espaco para os itens");
+  assert(!gfull.sell("field", 0) && gfull.gold === fullGold && gfull.human.field.length === 1, "venda bloqueada nao perde unidade, ouro nem itens");
+  assert((gfull.human.field[0].items ?? []).length === 2 && gfull.items.length === ITEM_TRAY_CAP, "venda bloqueada preserva itens equipados e bandeja");
+  assert(!!gfull.unequipBlockerReason(0, 0) && !gfull.unequipItem(0, 0) && gfull.items.length === ITEM_TRAY_CAP, "desequipar bloqueia com bandeja cheia sem duplicar");
+
+  const gcap = new Match(326);
+  gcap.startRound();
+  gcap.human.field = [{ uid: 1, unitId: "faisca", stars: 1, items: ["forca", "vigor", "escudo", "rajada"] }];
+  gcap.items = ["mascara"];
+  const capReason = gcap.equipBlockerReason(0, 0);
+  assert(!!capReason && capReason.includes(String(UNIT_ITEMS_CAP)), "quinto item bloqueado pelo limite da unidade");
+  assert(!gcap.equipItem(0, 0) && gcap.items.length === 1, "limite de itens nao consome o item da bandeja");
+
+  const gm = new Match(327);
+  gm.startRound();
+  gm.human.field = [
+    { uid: 1, unitId: "faisca", stars: 2, items: ["mascara"] },
+    { uid: 2, unitId: "faisca", stars: 2, items: ["forca", "vigor"] },
+  ];
+  gm.hand = [{ uid: 3, unitId: "faisca", stars: 2, items: ["escudo"] }];
+  gm.items = ["rajada"];
+  gm.mergeHuman();
+  assert(gm.hand.every((u) => u.unitId !== "faisca") && gm.human.field.length === 1 && gm.human.field[0].stars === 3, "fusao 3->1 acontece com itens nas copias");
+  assert(gm.items.length === 5 && gm.items.slice(0, 4).join(",") === "rajada,forca,vigor,escudo", "fusao devolve itens das copias consumidas para a bandeja");
+  assert(!!ITEM_BY_ID[gm.items[4]!], "fusao para 3 estrelas continua dando item de recompensa");
+  assert(gm.human.field[0].items?.join(",") === "mascara", "unidade mantida continua com os proprios itens");
+  assert(gm.lastMergeBlockedReason === "", "fusao normal nao deixa aviso de bloqueio");
+
+  const gmb = new Match(328);
+  gmb.startRound();
+  gmb.human.field = [
+    { uid: 1, unitId: "faisca", stars: 2, items: ["mascara"] },
+    { uid: 2, unitId: "faisca", stars: 2, items: ["forca"] },
+  ];
+  gmb.hand = [{ uid: 3, unitId: "faisca", stars: 2 }];
+  gmb.items = Array.from({ length: ITEM_TRAY_CAP }, () => "vigor" as ItemId);
+  gmb.mergeHuman();
+  assert(!!gmb.lastMergeBlockedReason && gmb.lastMergeBlockedReason.includes("Bandeja"), "fusao avisa quando a bandeja esta cheia");
+  assert(gmb.human.field.length === 2 && gmb.hand.length === 1 && gmb.human.field.every((u) => u.stars === 2), "fusao bloqueada nao consome copias");
+  assert(gmb.items.length === ITEM_TRAY_CAP && (gmb.human.field[1].items ?? []).join(",") === "forca", "fusao bloqueada preserva itens e bandeja");
+
+  const gbuy = new Match(329);
+  gbuy.startRound();
+  gbuy.gold = SHOP_CARD_COST;
+  gbuy.human.field = [
+    { uid: 1, unitId: "faisca", stars: 2 },
+    { uid: 2, unitId: "faisca", stars: 2 },
+  ];
+  gbuy.hand = [
+    { uid: 3, unitId: "faisca", stars: 1 },
+    { uid: 4, unitId: "faisca", stars: 1 },
+    ...Array.from({ length: HAND_SIZE - 2 }, (_, k) => ({ uid: 50 + k, unitId: "asa", stars: 1 as const })),
+  ];
+  gbuy.items = Array.from({ length: ITEM_TRAY_CAP }, () => "vigor" as ItemId);
+  gbuy.shop = ["faisca", null, null, null, null];
+  assert(!gbuy.canBuy(0) && !gbuy.buy(0) && gbuy.items.length === ITEM_TRAY_CAP, "mao cheia nao compra fusao para 3 estrelas se a bandeja esta cheia");
+
   // Jogar com save existente pede confirmacao antes de sobrescrever.
   assert(playNeedsConfirm(true), "Jogar com save existente pede confirmacao");
   assert(!playNeedsConfirm(false), "Jogar sem save nao pede confirmacao");
@@ -2808,6 +2898,10 @@ console.log("v1.3.15 ok: manifesto de artes, icones e avatares confere com os ar
   assert(mainSrc.includes("confirm-play") && mainSrc.includes("cancel-play") && mainSrc.includes("Sobrescrever e jogar"), "tela de confirmacao de Jogar existe");
   assert(mainSrc.includes("conflict-check") === false, "sem marcador falso");
   assert(mainSrc.includes("itemOpenIdx") && mainSrc.includes("fightReminderHtml") && mainSrc.includes("autoEquipItems"), "modal de item, bandeja e lembrete na UI");
+  assert(
+    mainSrc.includes("unequip-item") && mainSrc.includes("autoEquipPlan") && mainSrc.includes("item-block-reason") && mainSrc.includes("sellBlockerReason"),
+    "modal mostra motivo direto, lembrete tem previa e unidade permite desequipar",
+  );
   assert(mainSrc.includes("localStorage") && mainSrc.includes("readCachedRun"), "cache local do save para Continuar imediato");
 
   // Tela final coerente com a tabela de grupos (vitorias, pontos e colocacao).

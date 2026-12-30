@@ -357,7 +357,11 @@ export class Tournament {
       const teamA = a.human ? this.match.human.field : this.fightTeam(a);
       const teamB = b.human ? this.match.human.field : this.fightTeam(b);
       const seed = Math.floor(this.rand() * 0xffffffff) >>> 0;
-      const res = simulate(teamA, teamB, seed, this.match.round);
+      // Veil do humano nesta luta (Veil do oponente/ghost fica para depois).
+      const ctx = a.human || b.human
+        ? { veilA: a.human ? a.veilId : undefined, veilB: b.human ? b.veilId : undefined }
+        : undefined;
+      const res = simulate(teamA, teamB, seed, this.match.round, ctx);
       if (a.human || b.human) {
         for (const u of this.match.human.field) if (u.startDamage) u.startDamage = 0;
       }

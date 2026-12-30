@@ -2,7 +2,7 @@
 // Tudo aqui é puro (sem DOM), então dá para portar para Godot/outro motor depois.
 // As cartas vêm do catálogo único (src/catalog.ts).
 
-import { UNITS, UNIT_BY_ID } from "./catalog";
+import { TOKEN_IDS, UNITS, UNIT_BY_ID } from "./catalog";
 
 export type Keyword = "provocar" | "rajada" | "vampiro" | "escudo" | "reviver" | "ultimo_suspiro" | "furtivo";
 
@@ -463,6 +463,7 @@ export interface Fighter {
   startDamage: number; // dano pendente no início do combate
   escudo: boolean;
   revived: boolean; // já usou o Reviver
+  veilRevive?: boolean; // revive concedido pela passiva do Veil (só no combate)
   died: boolean; // a morte já foi resolvida (Último suspiro disparou)
   items: ItemId[];
 }
@@ -641,6 +642,12 @@ export function pickHealTarget<T extends { hp: number; maxHp: number }>(own: T[]
   return best;
 }
 
+// Contexto opcional de Veils por lado. Sem ctx, a simulação é idêntica à base.
+export interface SimulateCtx {
+  veilA?: string;
+  veilB?: string;
+}
+
 // Simulação determinística. Lado "a" = time do jogador (quando for o caso).
 // Cada lado ataca em ordem, da esquerda para a direita (índice 0 → último), e volta ao começo.
 export function simulate(
@@ -648,6 +655,7 @@ export function simulate(
   teamB: UnitInst[],
   seed: number,
   round: number,
+  ctx?: SimulateCtx,
 ): BattleResult {
   const rand = rng(seed);
   const A = teamA.map(makeFighter);
@@ -678,6 +686,32 @@ export function simulate(
   };
   synergySteps("a", teamA);
   synergySteps("b", teamB);
+  // Passiva do Veil Necromante: depois das sinergias e antes das aberturas,
+  // a 1ª e a última unidade não-token do lado (ordem estável do campo) que
+  // ainda não tenha Reviver ganham 1 revive de combate com 1❤. Não dispara
+  // Ao Jogar, não mexe em playedThisRound e não consome rand.
+  const veilPassives = (side: "a" | "b", veilId: string | undefined): void => {
+    if (veilId !== "necromante") return;
+    const own = side === "a" ? A : B;
+    const eligible = own.filter(
+      (f) =>
+        f.hp > 0 && !TOKEN_IDS.has(f.unitId) && !f.keywords.includes("reviver") && !f.veilRevive,
+    );
+    if (eligible.length === 0) return;
+    const targets = eligible.length === 1 ? [eligible[0]] : [eligible[0], eligible[eligible.length - 1]];
+    for (const t of targets) {
+      t.keywords.push("reviver");
+      t.veilRevive = true;
+    }
+    steps.push({
+      text: `Necromante (Veil) concede Reviver de combate a ${targets.map((t) => t.name).join(" e ")}`,
+      a: cloneAll(A),
+      b: cloneAll(B),
+      hit: { side, attacker: 0, target: targets[0].uid, damage: 0, healed: 0, blocked: false, killed: false },
+    });
+  };
+  veilPassives("a", ctx?.veilA);
+  veilPassives("b", ctx?.veilB);
   const alive = (arr: Fighter[]) => arr.filter((f) => f.hp > 0);
 
   let turn: "a" | "b";

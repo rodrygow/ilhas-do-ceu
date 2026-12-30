@@ -2976,3 +2976,76 @@ console.log("v1.3.17 ok: painel de sinergias filtra linhas zeradas (0/2)");
   assert(contSrc.includes("if (view === \"recruit\") void loadGhost();"), "continueTournament só busca ghost no recrutamento");
 }
 console.log("v1.3.18 base ok: Veils (catálogo, draft determinístico, whitelist veilId, save antigo sem Veil, HUD estático)");
+
+// 26) Commit 2: passiva do Necromante no combate (ctx opcional em simulate).
+{
+  assert(RULES_VERSION === "1.3.9", "RULES_VERSION continua 1.3.9 no Commit 2");
+  const A: UnitInst[] = [
+    { uid: 1, unitId: "pedrinha", stars: 1 },
+    { uid: 2, unitId: "faisca", stars: 1 },
+    { uid: 3, unitId: "garca", stars: 1 },
+    { uid: 4, unitId: "tartaruga", stars: 1 },
+  ];
+  const B: UnitInst[] = [{ uid: 9, unitId: "urso", stars: 1 }];
+  // Sem ctx (ou ctx vazio): resultado idêntico ao atual.
+  const base = simulate(A, B, 4242, 3);
+  const noCtx = simulate(A, B, 4242, 3, undefined);
+  const emptyCtx = simulate(A, B, 4242, 3, {});
+  assert(JSON.stringify(base) === JSON.stringify(noCtx), "simulate sem ctx é idêntico");
+  assert(JSON.stringify(base) === JSON.stringify(emptyCtx), "simulate com ctx vazio é idêntico");
+  // Passiva: 1ª e última unidade não-token ganham Reviver; o meio não.
+  const withVeil = simulate(A, B, 4242, 3, { veilA: "necromante" });
+  const kA = withVeil.startA.map((f) => f.keywords.includes("reviver"));
+  assert(kA[0] && !kA[1] && !kA[2] && kA[3], "Necromante dá Reviver à 1ª e à última unidade");
+  assert(withVeil.startA[0].veilRevive === true && withVeil.startA[3].veilRevive === true, "revive de combate marcado");
+  assert(!withVeil.startA[1].veilRevive && !withVeil.startA[2].veilRevive, "unidades do meio ficam sem revive");
+  const veilSteps = withVeil.steps.filter((s) => s.text.includes("Necromante (Veil)"));
+  assert(veilSteps.length === 1, "ativação do Necromante registrada em steps");
+  assert(veilSteps[0].text.includes("Pedrinha Viva") && veilSteps[0].text.includes("Tartaruga de Coral"), "log cita 1ª e última aliada");
+  // Sem Ao Jogar: nenhum passo novo "(Ao jogar)".
+  const ajBase = base.steps.filter((s) => s.text.includes("(Ao jogar)")).length;
+  const ajVeil = withVeil.steps.filter((s) => s.text.includes("(Ao jogar)")).length;
+  assert(ajBase === ajVeil, "passiva não dispara Ao Jogar");
+  // Determinística no mesmo seed.
+  const again = simulate(A, B, 4242, 3, { veilA: "necromante" });
+  assert(JSON.stringify(withVeil) === JSON.stringify(again), "passiva é determinística no mesmo seed");
+  // Sem consumir rand: o 1º ataque (atacante e alvo) é igual ao da base.
+  const firstAtkHead = (r: ReturnType<typeof simulate>) =>
+    (r.steps.find((s) => s.text.includes(" ataca "))?.text ?? "").split(" · ")[0];
+  assert(firstAtkHead(base) === firstAtkHead(withVeil), "passiva não consome rand (1º ataque igual)");
+  // Sem dobrar Reviver: pula quem já tem e dá às outras pontas.
+  const C: UnitInst[] = [
+    { uid: 1, unitId: "broto", stars: 1 },
+    { uid: 2, unitId: "faisca", stars: 1 },
+    { uid: 3, unitId: "tartaruga", stars: 1 },
+  ];
+  const rDup = simulate(C, B, 77, 2, { veilA: "necromante" });
+  assert(rDup.startA[0].keywords.filter((k) => k === "reviver").length === 1 && !rDup.startA[0].veilRevive, "não dobra Reviver de quem já tem");
+  assert(rDup.startA[1].veilRevive === true && rDup.startA[2].veilRevive === true, "pula quem já tem Reviver e dá às outras pontas");
+  // Token não recebe revive.
+  const T: UnitInst[] = [
+    { uid: 1, unitId: "ficha_broto", stars: 1 },
+    { uid: 2, unitId: "faisca", stars: 1 },
+    { uid: 3, unitId: "pedrinha", stars: 1 },
+    { uid: 4, unitId: "ficha_peixe", stars: 1 },
+  ];
+  const rTok = simulate(T, B, 78, 2, { veilA: "necromante" });
+  assert(!rTok.startA[0].veilRevive && !rTok.startA[3].veilRevive, "token não recebe revive");
+  assert(rTok.startA[1].veilRevive === true && rTok.startA[2].veilRevive === true, "passiva escolhe 1ª e última não-token");
+  // Unidade única recebe 1 revive e o combate volta com 1❤ uma vez.
+  const F: UnitInst[] = [{ uid: 1, unitId: "faisca", stars: 1 }];
+  const rRev = simulate(F, [{ uid: 9, unitId: "tartaruga", stars: 1 }], 5, 1, { veilA: "necromante" });
+  assert(rRev.startA[0].veilRevive === true, "unidade única recebe revive");
+  assert(rRev.steps.filter((s) => s.text.includes("Faísca revive com 1❤")).length === 1, "revive de combate volta com 1❤ só uma vez");
+  // resolveHumanFight passa o Veil do humano para a simulação.
+  const tvn = new Tournament(55510, { nickname: "Necro", avatar: "🦊", level: 1 }, starterDeck());
+  tvn.human.veilId = "necromante";
+  tvn.match.human.field = [
+    { uid: 1, unitId: "faisca", stars: 1 },
+    { uid: 2, unitId: "pedrinha", stars: 1 },
+  ];
+  tvn.startNextRound();
+  const outN = tvn.resolveHumanFight();
+  assert(!!outN.result && outN.result.steps.some((s) => s.text.includes("Necromante (Veil)")), "resolveHumanFight passa o Veil do humano");
+}
+console.log("v1.3.18 necromante ok: passiva do Necromante no combate");

@@ -775,7 +775,7 @@ function pickHealTarget(own) {
   }
   return best;
 }
-function simulate(teamA, teamB, seed, round) {
+function simulate(teamA, teamB, seed, round, ctx) {
   const rand = rng(seed);
   const A = teamA.map(makeFighter);
   const B = teamB.map(makeFighter);
@@ -810,6 +810,27 @@ function simulate(teamA, teamB, seed, round) {
   };
   synergySteps("a", teamA);
   synergySteps("b", teamB);
+  const veilPassives = (side, veilId) => {
+    if (veilId !== "necromante")
+      return;
+    const own = side === "a" ? A : B;
+    const eligible = own.filter((f) => f.hp > 0 && !TOKEN_IDS.has(f.unitId) && !f.keywords.includes("reviver") && !f.veilRevive);
+    if (eligible.length === 0)
+      return;
+    const targets = eligible.length === 1 ? [eligible[0]] : [eligible[0], eligible[eligible.length - 1]];
+    for (const t of targets) {
+      t.keywords.push("reviver");
+      t.veilRevive = true;
+    }
+    steps.push({
+      text: `Necromante (Veil) concede Reviver de combate a ${targets.map((t) => t.name).join(" e ")}`,
+      a: cloneAll(A),
+      b: cloneAll(B),
+      hit: { side, attacker: 0, target: targets[0].uid, damage: 0, healed: 0, blocked: false, killed: false }
+    });
+  };
+  veilPassives("a", ctx?.veilA);
+  veilPassives("b", ctx?.veilB);
   const alive = (arr) => arr.filter((f) => f.hp > 0);
   let turn;
   if (alive(A).length > alive(B).length)
@@ -2479,7 +2500,8 @@ class Tournament {
       const teamA = a.human ? this.match.human.field : this.fightTeam(a);
       const teamB = b.human ? this.match.human.field : this.fightTeam(b);
       const seed = Math.floor(this.rand() * 4294967295) >>> 0;
-      const res = simulate(teamA, teamB, seed, this.match.round);
+      const ctx = a.human || b.human ? { veilA: a.human ? a.veilId : undefined, veilB: b.human ? b.veilId : undefined } : undefined;
+      const res = simulate(teamA, teamB, seed, this.match.round, ctx);
       if (a.human || b.human) {
         for (const u of this.match.human.field)
           if (u.startDamage)

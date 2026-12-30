@@ -3236,7 +3236,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.17";
+var APP_VERSION = "1.3.18";
 
 // src/main.ts
 var root = document.getElementById("app");

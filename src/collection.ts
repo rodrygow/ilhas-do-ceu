@@ -1,7 +1,12 @@
 // Coleção do jogador: cartas que ele tem, boosters de 6 cartas e o deck usado nas partidas.
 
-import { RARITY_ORDER, type Rarity } from "./core";
+import { RACE_BY_ID, RARITY_ORDER, type RaceId, type Rarity } from "./core";
 import { UNITS, UNIT_BY_ID } from "./catalog";
+
+// Carta provisória: raça desligada (draft: false), como undead. Fica fora de tudo.
+export function isProvisionalCard(race: RaceId | null): boolean {
+  return race !== null && !RACE_BY_ID[race];
+}
 
 export const BOOSTER_SIZE = 6;
 export const DECK_SIZE = 10;
@@ -59,10 +64,10 @@ const LAST_SLOT: { rarity: Rarity; chance: number }[] = [
 
 // Heróis ficam fora dos boosters: eles entram pela loja da partida.
 const CARDS_BY_RARITY: Record<Rarity, string[]> = {
-  comum: UNITS.filter((u) => !u.hero && u.rarity === "comum").map((u) => u.id),
-  rara: UNITS.filter((u) => !u.hero && u.rarity === "rara").map((u) => u.id),
-  epica: UNITS.filter((u) => !u.hero && u.rarity === "epica").map((u) => u.id),
-  lendaria: UNITS.filter((u) => !u.hero && u.rarity === "lendaria").map((u) => u.id),
+  comum: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "comum").map((u) => u.id),
+  rara: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "rara").map((u) => u.id),
+  epica: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "epica").map((u) => u.id),
+  lendaria: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "lendaria").map((u) => u.id),
 };
 
 // Abre um booster: devolve os ids das 6 cartas sorteadas.
@@ -88,6 +93,7 @@ export function openBooster(rand: () => number = Math.random): string[] {
 export function starterCollection(): Record<string, number> {
   const col: Record<string, number> = {};
   for (const u of UNITS) {
+    if (isProvisionalCard(u.race)) continue;
     if (u.rarity === "comum") col[u.id] = 3;
     else if (u.rarity === "rara") col[u.id] = 2;
   }
@@ -124,7 +130,9 @@ export function normalizeCollection(raw: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   if (raw && typeof raw === "object") {
     for (const [id, n] of Object.entries(raw as Record<string, unknown>)) {
-      if (UNIT_BY_ID[id] && typeof n === "number" && n > 0) out[id] = Math.floor(n);
+      if (UNIT_BY_ID[id] && !isProvisionalCard(UNIT_BY_ID[id].race) && typeof n === "number" && n > 0) {
+        out[id] = Math.floor(n);
+      }
     }
   }
   return Object.keys(out).length > 0 ? out : starterCollection();
@@ -136,5 +144,5 @@ export function normalizeDeck(raw: unknown, collection: Record<string, number>):
 }
 
 export function ownedCount(collection: Record<string, number>): number {
-  return UNITS.filter((u) => (collection[u.id] ?? 0) > 0).length;
+  return UNITS.filter((u) => !isProvisionalCard(u.race) && (collection[u.id] ?? 0) > 0).length;
 }

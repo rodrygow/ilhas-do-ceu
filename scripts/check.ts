@@ -6,8 +6,10 @@ import {
   ABILITY_TEXT,
   CLASSES,
   CLASS_BY_ID,
+  DRAFT_RACES,
   ITEM_BY_ID,
   RACE_BY_ID,
+  RACES,
   RARITY_ORDER,
   adjacentSlots,
   fieldAdjacencies,
@@ -89,8 +91,11 @@ import {
   FRAGMENTS_PER_RARITY,
   MAX_DECK_COPIES,
   emptyFragments,
+  isProvisionalCard,
+  normalizeCollection,
   normalizeFragments,
   openBooster,
+  ownedCount,
   starterCollection,
   starterDeck,
   validateDeck,
@@ -633,7 +638,7 @@ console.log(
   assert(coinReward(16) === 50, "moedas de participacao (16o)");
   assert(coinReward(1) === 300, "campeao ganha 300 moedas");
 
-  // regras da partida: 3 de 4 classes, 3 de 4 raças e 1 neutra
+  // regras da partida: 3 das classes e 3 das raças com draft (undead fica fora)
   for (let s = 1; s <= 100; s++) {
     const rules = makeRules(s);
     assert(rules.classes.length === 3 && new Set(rules.classes).size === 3, "3 classes por partida");
@@ -652,11 +657,12 @@ console.log(
       assert(pool.some((u) => u.cost === cost), `todo custo ${cost} tem carta em qualquer combinacao de regras`);
     }
   }
-  // todas as 16 combinacoes de 3 classes x 3 racas
+  // todas as combinacoes de 3 classes x 3 racas de draft
   const allClasses: ClassId[] = ["ladina", "guardiao", "feiticeira", "fera"];
-  const allRaces: RaceId[] = ["elfo", "humano", "anao", "besta"];
+  const allRaces: RaceId[] = DRAFT_RACES.map((r) => r.id);
+  assert(allRaces.length === 4, "4 racas de draft (undead desligado)");
   for (let sc = 0; sc < 4; sc++) {
-    for (let sr = 0; sr < 4; sr++) {
+    for (let sr = 0; sr < allRaces.length; sr++) {
       const rules = {
         classes: allClasses.filter((_, i) => i !== sc),
         races: allRaces.filter((_, i) => i !== sr),
@@ -1023,8 +1029,13 @@ console.log("v1.3.3 ok: resultado gravado uma vez, loja exata e save antigo");
   for (const u of CATALOG) {
     const isHero = u.variants.some((v) => !!v.hero);
     const neutral = u.cls === null && u.race === null;
-    const validPair =
-      u.cls !== null && u.race !== null && !!CLASS_BY_ID[u.cls] && !!RACE_BY_ID[u.race];
+    const raceOk =
+      u.race !== null &&
+      (!!RACE_BY_ID[u.race] || RACES.some((r) => r.id === u.race && r.draft === false));
+    const validPair = u.cls !== null && !!CLASS_BY_ID[u.cls] && raceOk;
+    if (u.race !== null && !RACE_BY_ID[u.race]) {
+      assert(isProvisionalCard(u.race), `unidade com raca fora do draft: ${u.id}`);
+    }
     assert((neutral && (u.id === "mercenario" || isHero)) || validPair, `unidade sem classe/raca valida: ${u.id}`);
   }
   // variantes: id unico, unidade dona existente, base com o id da unidade; hoje so a base existe
@@ -2524,6 +2535,20 @@ console.log("v1.3.13 ok: reload no meio da preparacao com ghost mantem torneio, 
 // 21) v1.3.14: sinergia visivel e rebalanceada (racas 4, defesa, log, painel, deltas)
 {
   // Racas 4: ataque cai pela metade; Besta 4 mantem +2/+4; defesa sobe.
+  // Etapa A: undead existe em RACES com draft: false, mas não vaza para o jogo.
+  const undead = RACES.find((r) => r.id === "undead");
+  assert(!!undead && undead.draft === false, "undead em RACES com draft: false");
+  assert(RACE_BY_ID["undead" as RaceId] === undefined, "RACE_BY_ID nao tem undead");
+  assert(DRAFT_RACES.every((r) => r.id !== "undead"), "DRAFT_RACES sem undead");
+  assert(DRAFT_RACES.length === 4, "4 racas de draft");
+  for (let s = 1; s <= 200; s++) {
+    const rr = makeRules(s);
+    assert(rr.races.length === 3 && !rr.races.includes("undead" as RaceId), "undead nunca entra nas regras");
+  }
+  assert(
+    synergiesFor(twoElfos).every((x) => x.id !== "undead"),
+    "sinergias nao listam undead",
+  );
   assert(RACE_BY_ID["humano"].tiers[1].atk === 2 && RACE_BY_ID["humano"].tiers[1].hp === 2, "Humano 4: +2 atk e +2 hp");
   assert(RACE_BY_ID["elfo"].tiers[1].atk === 2 && RACE_BY_ID["elfo"].tiers[1].hp === 4, "Elfo 4: +2 atk e +4 hp");
   assert(RACE_BY_ID["besta"].tiers[1].atk === 2 && RACE_BY_ID["besta"].tiers[1].hp === 4, "Besta 4: +2 atk e +4 hp");
@@ -3137,3 +3162,61 @@ console.log("v1.3.18 necromante ok: passiva do Necromante no combate");
   );
 }
 console.log("v1.3.18 ghost veilId ok: snapshot, badge do oponente e whitelist");
+
+// 28) Etapa B: nucleo undead desligado (draft: false) fora do jogo
+{
+  const undeadCards = UNITS.filter((u) => u.race === "undead");
+  assert(undeadCards.length === 5, "nucleo undead com 5 cartas");
+  const undeadCosts = [...new Set(undeadCards.map((u) => u.cost))].sort().join(",");
+  assert(undeadCosts === "1,2,3,4,5", "undead cobre custos 1 a 5");
+  assert(
+    undeadCards.every((u) => RARITY_ORDER.includes(u.rarity) && u.atk > 0 && u.hp > 0 && !!u.icon.trim()),
+    "undead com raridade, stats e icone",
+  );
+  assert(
+    undeadCards.every((u) => u.cls !== null && !!CLASS_BY_ID[u.cls] && !u.hero),
+    "undead com classe valida e sem heroi",
+  );
+  assert(
+    undeadCards.every((u) => isProvisionalCard(u.race)) && RACE_BY_ID["undead" as RaceId] === undefined,
+    "undead e provisoria e nao vaza em RACE_BY_ID",
+  );
+  assert(
+    undeadCards.some((u) => !!u.invocar && u.invocar.trigger === "morte" && !!UNIT_BY_ID[u.invocar.unitId]),
+    "undead usa invocar ao morrer com ficha existente",
+  );
+  // Sorteio 3-de-5: undead nunca entra nas regras nem no pool da partida.
+  for (let s = 1; s <= 300; s++) {
+    const rr = makeRules(s);
+    assert(rr.races.length === 3 && !rr.races.includes("undead" as RaceId), "undead fora das regras");
+    assert(unitsForRules(rr).every((u) => u.race !== "undead"), "undead fora do pool da partida");
+  }
+  // Booster: undead nunca aparece.
+  const rngU = (() => {
+    let a = 777;
+    return () => {
+      a = (a * 1103515245 + 12345) % 2147483648;
+      return a / 2147483648;
+    };
+  })();
+  for (let n = 0; n < 300; n++) {
+    const cards = openBooster(rngU);
+    assert(cards.every((id) => !isProvisionalCard(UNIT_BY_ID[id].race)), "undead fora do booster");
+  }
+  // Colecao inicial, normalizeCollection e ownedCount: undead fora.
+  const starter = starterCollection();
+  assert(undeadCards.every((u) => !(u.id in starter)), "undead fora da colecao inicial");
+  assert(ownedCount(starter) === UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && (starter[u.id] ?? 0) > 0).length, "ownedCount ignora provisorias");
+  const rawCol: Record<string, number> = { faisca: 2 };
+  for (const u of undeadCards) rawCol[u.id] = 3;
+  const normCol = normalizeCollection(rawCol);
+  assert(normCol["faisca"] === 2 && undeadCards.every((u) => !(u.id in normCol)), "normalizeCollection remove undead");
+  // Deck/colecao nunca liberam undead.
+  const undeadId = undeadCards[0].id;
+  assert(validateDeck([...starterDeck().slice(0, 9), undeadId], starter) !== null, "undead nao entra no deck");
+  // Troca de fragmentos recusa carta provisoria (como heroi).
+  const serverSrc = readFileSync("server.ts", "utf8");
+  const exBlock = serverSrc.slice(serverSrc.indexOf("/api/fragments/exchange"));
+  assert(exBlock.includes("isProvisionalCard(def.race)"), "troca de fragmentos recusa undead");
+}
+console.log("undead Etapa B ok: nucleo desligado fora de regras, booster, colecao e troca de fragmentos");

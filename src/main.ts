@@ -9,8 +9,8 @@ import {
   ABILITY_TEXT,
   KEYWORD_NAME,
   KEYWORD_TEXT,
+  DRAFT_RACES,
   RACE_BY_ID,
-  RACES,
   RARITY_NAME,
   RARITY_ORDER,
   isAvailable,
@@ -49,6 +49,7 @@ import {
   FRAGMENTS_PER_RARITY,
   FRAGMENTS_TEXT,
   MAX_DECK_COPIES,
+  isProvisionalCard,
   starterDeck,
   validateDeck,
 } from "./collection";
@@ -241,6 +242,7 @@ function classChip(id: ClassId | null): string {
 function raceChip(id: RaceId | null): string {
   if (!id) return "";
   const r = RACE_BY_ID[id];
+  if (!r) return "";
   return `<span class="cls cls-${r.id}" title="Raça ${r.name}">${r.icon} ${r.name}</span>`;
 }
 
@@ -1096,7 +1098,7 @@ function veilDraftHtml(): string {
   if (!t) return "";
   const groupNames = new Map<string, string>([
     ...CLASSES.map((c) => [c.id, c.name] as [string, string]),
-    ...RACES.map((r) => [r.id, r.name] as [string, string]),
+    ...DRAFT_RACES.map((r) => [r.id, r.name] as [string, string]),
   ]);
   const cards = t.veilDraft
     .map((id) => {
@@ -1390,7 +1392,7 @@ function helperHtml(): string {
   const ruleCls = CLASSES.filter((c) => r.classes.includes(c.id))
     .map((c) => `<span class="cls cls-${c.id}">${c.icon} ${c.name}</span>`)
     .join("");
-  const ruleRaces = RACES.filter((x) => r.races.includes(x.id))
+  const ruleRaces = DRAFT_RACES.filter((x) => r.races.includes(x.id))
     .map((x) => `<span class="cls cls-${x.id}">${x.icon} ${x.name}</span>`)
     .join("");
   const ndef = UNIT_BY_ID[r.neutralId];
@@ -1784,7 +1786,7 @@ function collectionCardHtml(def: UnitDef, owned: number): string {
 }
 
 function deckPickerHtml(a: Account, draft: string[]): string {
-  const owned = UNITS.filter((u) => (a.collection[u.id] ?? 0) > 0).sort(
+  const owned = UNITS.filter((u) => !isProvisionalCard(u.race) && (a.collection[u.id] ?? 0) > 0).sort(
     (x, y) => x.cost - y.cost || x.name.localeCompare(y.name),
   );
   return owned
@@ -1863,7 +1865,7 @@ function boosterRevealHtml(a: Account): string {
 // Loja de fragmentos: troca fragmentos da raridade por 1 cópia de uma carta.
 function fragmentShopHtml(a: Account): string {
   const order = (u: UnitDef) => RARITY_ORDER.indexOf(u.rarity);
-  const cards = UNITS.filter((u) => !u.hero).sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
+  const cards = UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race)).sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
   const costLine = RARITY_ORDER.map(
     (r) => `<div class="frag-chip rar-${r}"><span class="rar rar-${r}">${RARITY_NAME[r]}</span><b>💎 ${FRAGMENT_CARD_COST[r]}</b><small>por carta</small></div>`,
   ).join("");
@@ -1977,7 +1979,7 @@ function loadHtml(): string {
       <small>${ready ? (on ? "ativa nesta partida" : "fora desta partida") : "classe"}</small>
     </div>`;
   }).join("");
-  const raceChips = RACES.map((rc) => {
+  const raceChips = DRAFT_RACES.map((rc) => {
     const on = r.races.includes(rc.id);
     return `<div class="rule-chip cls-${rc.id} ${ready ? (on ? "on" : "off") : ""}">
       <span class="rule-icon">${rc.icon}</span><b>${rc.name}</b>

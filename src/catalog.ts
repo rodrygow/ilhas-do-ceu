@@ -366,6 +366,48 @@ export const CATALOG: CatalogUnit[] = [
       { id: "raposa_nove", unitId: "raposa_nove", name: "Raposa das Nove Caudas", cost: 5, rarity: "lendaria", atk: 7, hp: 6, keywords: ["rajada", "reviver"], icon: "🦊" },
     ],
   },
+  // núcleo undead (Etapa B): raça com draft: false, fora do jogo por enquanto.
+  // Cartas provisórias: excluídas de booster, coleção, loja e troca de fragmentos.
+  {
+    id: "esqueleto",
+    cls: "guardiao",
+    race: "undead",
+    variants: [
+      { id: "esqueleto", unitId: "esqueleto", name: "Esqueleto Lacaio", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar"], icon: "🦴" },
+    ],
+  },
+  {
+    id: "zumbi",
+    cls: "ladina",
+    race: "undead",
+    variants: [
+      { id: "zumbi", unitId: "zumbi", name: "Zumbi Errante", cost: 2, rarity: "comum", atk: 2, hp: 2, keywords: ["reviver"], icon: "🧟" },
+    ],
+  },
+  {
+    id: "necrofago",
+    cls: "fera",
+    race: "undead",
+    variants: [
+      { id: "necrofago", unitId: "necrofago", name: "Necrófago", cost: 3, rarity: "rara", atk: 3, hp: 3, keywords: ["vampiro"], icon: "🦇", invocar: { trigger: "morte", unitId: "ficha_esqueleto", atk: 1, hp: 1 } },
+    ],
+  },
+  {
+    id: "cavaleiro_morto",
+    cls: "guardiao",
+    race: "undead",
+    variants: [
+      { id: "cavaleiro_morto", unitId: "cavaleiro_morto", name: "Cavaleiro Morto", cost: 4, rarity: "epica", atk: 4, hp: 5, keywords: ["provocar", "escudo"], icon: "⚔️" },
+    ],
+  },
+  {
+    id: "lich",
+    cls: "feiticeira",
+    race: "undead",
+    variants: [
+      { id: "lich", unitId: "lich", name: "Lich Rei", cost: 5, rarity: "lendaria", atk: 6, hp: 6, keywords: ["rajada", "ultimo_suspiro"], icon: "🔮", invocar: { trigger: "morte", unitId: "ficha_esqueleto", atk: 2, hp: 2 } },
+    ],
+  },
   // heróis neutros (sem arte: usa o emoji). 1 habilidade por herói.
   {
     id: "hero_vento",
@@ -422,6 +464,8 @@ export const TOKEN_UNITS: UnitDef[] = [
   { id: "ficha_broto", name: "Broto", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 1, hp: 1, keywords: [], icon: "🌱" },
   { id: "ficha_peixe", name: "Peixe de Nuvem", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 2, hp: 2, keywords: [], icon: "🐟" },
   { id: "ficha_lobo", name: "Lobo Jovem", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: [], icon: "🐺" },
+  // Ficha do núcleo undead: entra só por Invocar ao morrer.
+  { id: "ficha_esqueleto", name: "Esqueleto", cost: 1, rarity: "comum", cls: "guardiao", race: "undead", atk: 1, hp: 1, keywords: [], icon: "🦴" },
 ];
 export const TOKEN_IDS: Set<string> = new Set(TOKEN_UNITS.map((u) => u.id));
 

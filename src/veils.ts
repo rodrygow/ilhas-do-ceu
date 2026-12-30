@@ -2,7 +2,7 @@
 // Veil não é carta: não define cls/race de carta nem stats.
 // A arte ainda é placeholder (isPlaceholderArt: true).
 
-import { CLASSES, RACES, rng, shuffle } from "./core";
+import { CLASSES, DRAFT_RACES, rng, shuffle } from "./core";
 import { avatarArtFile } from "./art";
 
 export interface VeilDef {
@@ -69,7 +69,7 @@ export function validateVeils(): string[] {
   const errors: string[] = [];
   const groupIds = new Set<string>([
     ...CLASSES.map((c) => c.id),
-    ...RACES.map((r) => r.id),
+    ...DRAFT_RACES.map((r) => r.id),
   ]);
   const seenIds = new Set<string>();
   const seenSlots = new Set<number>();

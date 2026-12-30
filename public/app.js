@@ -329,6 +329,46 @@ var CATALOG = [
     ]
   },
   {
+    id: "esqueleto",
+    cls: "guardiao",
+    race: "undead",
+    variants: [
+      { id: "esqueleto", unitId: "esqueleto", name: "Esqueleto Lacaio", cost: 1, rarity: "comum", atk: 1, hp: 2, keywords: ["provocar"], icon: "\uD83E\uDDB4" }
+    ]
+  },
+  {
+    id: "zumbi",
+    cls: "ladina",
+    race: "undead",
+    variants: [
+      { id: "zumbi", unitId: "zumbi", name: "Zumbi Errante", cost: 2, rarity: "comum", atk: 2, hp: 2, keywords: ["reviver"], icon: "\uD83E\uDDDF" }
+    ]
+  },
+  {
+    id: "necrofago",
+    cls: "fera",
+    race: "undead",
+    variants: [
+      { id: "necrofago", unitId: "necrofago", name: "Necrófago", cost: 3, rarity: "rara", atk: 3, hp: 3, keywords: ["vampiro"], icon: "\uD83E\uDD87", invocar: { trigger: "morte", unitId: "ficha_esqueleto", atk: 1, hp: 1 } }
+    ]
+  },
+  {
+    id: "cavaleiro_morto",
+    cls: "guardiao",
+    race: "undead",
+    variants: [
+      { id: "cavaleiro_morto", unitId: "cavaleiro_morto", name: "Cavaleiro Morto", cost: 4, rarity: "epica", atk: 4, hp: 5, keywords: ["provocar", "escudo"], icon: "⚔️" }
+    ]
+  },
+  {
+    id: "lich",
+    cls: "feiticeira",
+    race: "undead",
+    variants: [
+      { id: "lich", unitId: "lich", name: "Lich Rei", cost: 5, rarity: "lendaria", atk: 6, hp: 6, keywords: ["rajada", "ultimo_suspiro"], icon: "\uD83D\uDD2E", invocar: { trigger: "morte", unitId: "ficha_esqueleto", atk: 2, hp: 2 } }
+    ]
+  },
+  {
     id: "hero_vento",
     cls: null,
     race: null,
@@ -381,7 +421,8 @@ var UNITS = CATALOG.flatMap((u) => u.variants.map((v) => {
 var TOKEN_UNITS = [
   { id: "ficha_broto", name: "Broto", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 1, hp: 1, keywords: [], icon: "\uD83C\uDF31" },
   { id: "ficha_peixe", name: "Peixe de Nuvem", cost: 1, rarity: "comum", cls: "feiticeira", race: "besta", atk: 2, hp: 2, keywords: [], icon: "\uD83D\uDC1F" },
-  { id: "ficha_lobo", name: "Lobo Jovem", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDC3A" }
+  { id: "ficha_lobo", name: "Lobo Jovem", cost: 1, rarity: "comum", cls: "fera", race: "besta", atk: 2, hp: 1, keywords: [], icon: "\uD83D\uDC3A" },
+  { id: "ficha_esqueleto", name: "Esqueleto", cost: 1, rarity: "comum", cls: "guardiao", race: "undead", atk: 1, hp: 1, keywords: [], icon: "\uD83E\uDDB4" }
 ];
 var TOKEN_IDS = new Set(TOKEN_UNITS.map((u) => u.id));
 var UNIT_BY_ID = Object.fromEntries([...UNITS, ...TOKEN_UNITS].map((u) => [u.id, u]));
@@ -538,43 +579,54 @@ var RACES = [
       { need: 2, text: "Bestas ganham +1⚔ e +2❤", atk: 1, hp: 2 },
       { need: 4, text: "Bestas ganham +2⚔ e +4❤", atk: 2, hp: 4 }
     ]
+  },
+  {
+    id: "undead",
+    name: "Morto-vivo",
+    icon: "\uD83D\uDC80",
+    draft: false,
+    tiers: [
+      { need: 2, text: "Mortos-vivos ganham +1⚔ e +1❤", atk: 1, hp: 1 },
+      { need: 4, text: "Mortos-vivos ganham +2⚔ e +2❤", atk: 2, hp: 2 }
+    ]
   }
 ];
+var DRAFT_RACES = RACES.filter((r) => r.draft !== false);
 var CLASS_BY_ID = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
-var RACE_BY_ID = Object.fromEntries(RACES.map((r) => [r.id, r]));
+var RACE_BY_ID = Object.fromEntries(DRAFT_RACES.map((r) => [r.id, r]));
 function tierOf(count, def) {
   return count >= def.tiers[1].need ? 1 : count >= def.tiers[0].need ? 0 : -1;
 }
 var SYNERGY_MAX_COUNT = 4;
 function synergiesFor(team) {
   const classCounts = { ladina: 0, guardiao: 0, feiticeira: 0, fera: 0 };
-  const raceCounts = { elfo: 0, humano: 0, anao: 0, besta: 0 };
+  const raceCounts = {};
   for (const u of team) {
     const def = UNIT_BY_ID[u.unitId];
     if (!def)
       continue;
     if (def.cls)
       classCounts[def.cls]++;
-    if (def.race)
-      raceCounts[def.race]++;
+    if (def.race && RACE_BY_ID[def.race])
+      raceCounts[def.race] = (raceCounts[def.race] ?? 0) + 1;
   }
   const classInfo = CLASSES.map((c) => {
     const count = classCounts[c.id];
     return { kind: "classe", id: c.id, name: c.name, icon: c.icon, tiers: c.tiers, count, tier: tierOf(count, c) };
   });
-  const raceInfo = RACES.map((r) => {
-    const count = raceCounts[r.id];
+  const raceInfo = DRAFT_RACES.map((r) => {
+    const count = raceCounts[r.id] ?? 0;
     return { kind: "raca", id: r.id, name: r.name, icon: r.icon, tiers: r.tiers, count, tier: tierOf(count, r) };
   });
   return [...classInfo, ...raceInfo];
 }
 function synergyPanelFor(team, rules) {
-  return synergiesFor(team).filter((s) => (s.kind === "classe" ? rules.classes.includes(s.id) : rules.races.includes(s.id)) && s.count > 0).map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
+  return synergiesFor(team).filter((s) => (s.kind === "classe" ? rules.classes.includes(s.id) : DRAFT_RACES.some((r) => r.id === s.id) && rules.races.includes(s.id)) && s.count > 0).map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
 }
 function makeRules(seed) {
   const rand = rng((seed ^ 2654435769) >>> 0);
   const classes = CLASSES.map((c) => c.id);
-  const races = RACES.map((r) => r.id);
+  const races = DRAFT_RACES.map((r) => r.id);
   shuffle(classes, rand);
   shuffle(races, rand);
   const neutrals = UNITS.filter((u) => !u.hero && u.cls === null && u.race === null);
@@ -2107,6 +2159,9 @@ function validatePin(p) {
 }
 
 // src/collection.ts
+function isProvisionalCard(race) {
+  return race !== null && !RACE_BY_ID[race];
+}
 var BOOSTER_SIZE = 6;
 var DECK_SIZE = 10;
 var MAX_DECK_COPIES = 3;
@@ -2126,10 +2181,10 @@ var FRAGMENT_CARD_COST = {
 var FRAGMENT_COST_TEXT = "Comum 10 · Rara 20 · Épica 40 · Lendária 80";
 var BOOSTER_ODDS_TEXT = "3 comuns, 2 raras e 1 especial (60% rara · 30% épica · 10% lendária)";
 var CARDS_BY_RARITY = {
-  comum: UNITS.filter((u) => !u.hero && u.rarity === "comum").map((u) => u.id),
-  rara: UNITS.filter((u) => !u.hero && u.rarity === "rara").map((u) => u.id),
-  epica: UNITS.filter((u) => !u.hero && u.rarity === "epica").map((u) => u.id),
-  lendaria: UNITS.filter((u) => !u.hero && u.rarity === "lendaria").map((u) => u.id)
+  comum: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "comum").map((u) => u.id),
+  rara: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "rara").map((u) => u.id),
+  epica: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "epica").map((u) => u.id),
+  lendaria: UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race) && u.rarity === "lendaria").map((u) => u.id)
 };
 function starterDeck() {
   return ["faisca", "gatuno", "pedrinha", "asa", "broto", "escudeiro", "curandeira", "lobo", "urso", "garca"];
@@ -3314,6 +3369,8 @@ function raceChip(id) {
   if (!id)
     return "";
   const r = RACE_BY_ID[id];
+  if (!r)
+    return "";
   return `<span class="cls cls-${r.id}" title="Raça ${r.name}">${r.icon} ${r.name}</span>`;
 }
 function rarityChip(def) {
@@ -4111,7 +4168,7 @@ function veilDraftHtml() {
     return "";
   const groupNames = new Map([
     ...CLASSES.map((c) => [c.id, c.name]),
-    ...RACES.map((r) => [r.id, r.name])
+    ...DRAFT_RACES.map((r) => [r.id, r.name])
   ]);
   const cards = t.veilDraft.map((id) => {
     const veil = VEIL_BY_ID[id];
@@ -4360,7 +4417,7 @@ function helperHtml() {
   ].join("");
   const r = match.rules;
   const ruleCls = CLASSES.filter((c) => r.classes.includes(c.id)).map((c) => `<span class="cls cls-${c.id}">${c.icon} ${c.name}</span>`).join("");
-  const ruleRaces = RACES.filter((x) => r.races.includes(x.id)).map((x) => `<span class="cls cls-${x.id}">${x.icon} ${x.name}</span>`).join("");
+  const ruleRaces = DRAFT_RACES.filter((x) => r.races.includes(x.id)).map((x) => `<span class="cls cls-${x.id}">${x.icon} ${x.name}</span>`).join("");
   const ndef = UNIT_BY_ID[r.neutralId];
   const rulesPanel = `<section class="panel">
     <h2>Regras da partida <small>3 classes · 3 raças · 1 neutra</small></h2>
@@ -4707,7 +4764,7 @@ function collectionCardHtml(def, owned) {
   </div>`;
 }
 function deckPickerHtml(a, draft) {
-  const owned = UNITS.filter((u) => (a.collection[u.id] ?? 0) > 0).sort((x, y) => x.cost - y.cost || x.name.localeCompare(y.name));
+  const owned = UNITS.filter((u) => !isProvisionalCard(u.race) && (a.collection[u.id] ?? 0) > 0).sort((x, y) => x.cost - y.cost || x.name.localeCompare(y.name));
   return owned.map((def) => {
     const inDeck = draft.filter((id) => id === def.id).length;
     const have = a.collection[def.id] ?? 0;
@@ -4776,7 +4833,7 @@ function boosterRevealHtml(a) {
 }
 function fragmentShopHtml(a) {
   const order = (u) => RARITY_ORDER.indexOf(u.rarity);
-  const cards = UNITS.filter((u) => !u.hero).sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
+  const cards = UNITS.filter((u) => !u.hero && !isProvisionalCard(u.race)).sort((x, y) => order(x) - order(y) || x.cost - y.cost || x.name.localeCompare(y.name));
   const costLine = RARITY_ORDER.map((r) => `<div class="frag-chip rar-${r}"><span class="rar rar-${r}">${RARITY_NAME[r]}</span><b>\uD83D\uDC8E ${FRAGMENT_CARD_COST[r]}</b><small>por carta</small></div>`).join("");
   const rows = cards.map((def) => {
     const have = a.collection[def.id] ?? 0;
@@ -4879,7 +4936,7 @@ function loadHtml() {
       <small>${ready ? on ? "ativa nesta partida" : "fora desta partida" : "classe"}</small>
     </div>`;
   }).join("");
-  const raceChips = RACES.map((rc) => {
+  const raceChips = DRAFT_RACES.map((rc) => {
     const on = r.races.includes(rc.id);
     return `<div class="rule-chip cls-${rc.id} ${ready ? on ? "on" : "off" : ""}">
       <span class="rule-icon">${rc.icon}</span><b>${rc.name}</b>

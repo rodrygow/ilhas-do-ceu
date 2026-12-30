@@ -41,6 +41,7 @@ import { FRAGMENTS_PER_RARITY,
   FRAGMENT_CARD_COST,
   MAX_DECK_COPIES,
   emptyFragments,
+  isProvisionalCard,
   normalizeCollection,
   normalizeDeck,
   normalizeFragments,
@@ -51,7 +52,7 @@ import { FRAGMENTS_PER_RARITY,
 } from "./src/collection";
 import { UNITS, UNIT_BY_ID } from "./src/catalog";
 import { isVeilId } from "./src/veils";
-import { CLASSES, RACES, RARITY_NAME, RARITY_ORDER } from "./src/core";
+import { CLASSES, DRAFT_RACES, RARITY_NAME, RARITY_ORDER } from "./src/core";
 import {
   dbEnabled,
   dbLoadAccounts,
@@ -595,6 +596,9 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
     const def = UNIT_BY_ID[str(body.cardId)];
     if (!def) return json({ error: "Carta desconhecida." }, 400);
     if (def.hero) return json({ error: "Heróis entram pela loja da partida, não pela troca de fragmentos." }, 400);
+    if (isProvisionalCard(def.race)) {
+      return json({ error: "Esta carta ainda não está disponível." }, 400);
+    }
     const cost = FRAGMENT_CARD_COST[def.rarity];
     const have = acc!.fragments?.[def.rarity] ?? 0;
     if ((acc!.collection[def.id] ?? 0) >= MAX_DECK_COPIES) {
@@ -697,10 +701,10 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       ? body.classes.filter((x): x is string => typeof x === "string" && CLASSES.some((c) => c.id === x))
       : [];
     const races = Array.isArray(body.races)
-      ? body.races.filter((x): x is string => typeof x === "string" && RACES.some((r) => r.id === x))
+      ? body.races.filter((x): x is string => typeof x === "string" && DRAFT_RACES.some((r) => r.id === x))
       : [];
     if (classes.length === 0) classes.push(...CLASSES.map((c) => c.id));
-    if (races.length === 0) races.push(...RACES.map((r) => r.id));
+    if (races.length === 0) races.push(...DRAFT_RACES.map((r) => r.id));
     const neutralId = str(body.neutralId) || undefined;
     const lastOpponent = str(body.lastOpponent).slice(0, 64) || null;
     const accMmr = normalizeMmr(acc!.mmr);
@@ -715,7 +719,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
         self: key,
         mmr: accMmr,
         classes: classes as (typeof CLASSES)[number]["id"][],
-        races: races as (typeof RACES)[number]["id"][],
+        races: races as (typeof DRAFT_RACES)[number]["id"][],
         neutralId,
         lastOpponent,
       });

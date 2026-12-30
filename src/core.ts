@@ -8,7 +8,7 @@ export type Keyword = "provocar" | "rajada" | "vampiro" | "escudo" | "reviver" |
 
 export type ClassId = "ladina" | "guardiao" | "feiticeira" | "fera";
 
-export type RaceId = "elfo" | "humano" | "anao" | "besta";
+export type RaceId = "elfo" | "humano" | "anao" | "besta" | "undead";
 
 export type Rarity = "comum" | "rara" | "epica" | "lendaria";
 
@@ -214,6 +214,7 @@ export interface ClassDef extends SynergyDef {
 
 export interface RaceDef extends SynergyDef {
   id: RaceId;
+  draft?: boolean; // false = scaffolding desligado: fora do draft, das regras e da coleção
 }
 
 export const CLASSES: ClassDef[] = [
@@ -292,14 +293,29 @@ export const RACES: RaceDef[] = [
       { need: 4, text: "Bestas ganham +2⚔ e +4❤", atk: 2, hp: 4 },
     ],
   },
+  {
+    // Scaffolding desligado (Etapa A): raça existe no tipo, mas fica fora do jogo.
+    id: "undead",
+    name: "Morto-vivo",
+    icon: "💀",
+    draft: false,
+    tiers: [
+      { need: 2, text: "Mortos-vivos ganham +1⚔ e +1❤", atk: 1, hp: 1 },
+      { need: 4, text: "Mortos-vivos ganham +2⚔ e +2❤", atk: 2, hp: 2 },
+    ],
+  },
 ];
+
+// Raças que entram no draft e nas regras da partida (draft !== false).
+export const DRAFT_RACES: RaceDef[] = RACES.filter((r) => r.draft !== false);
 
 export const CLASS_BY_ID: Record<ClassId, ClassDef> = Object.fromEntries(
   CLASSES.map((c) => [c.id, c]),
 ) as Record<ClassId, ClassDef>;
 
+// Só raças ativas: undead (draft: false) não entra neste mapa.
 export const RACE_BY_ID: Record<RaceId, RaceDef> = Object.fromEntries(
-  RACES.map((r) => [r.id, r]),
+  DRAFT_RACES.map((r) => [r.id, r]),
 ) as Record<RaceId, RaceDef>;
 
 export interface SynergyInfo {
@@ -323,19 +339,19 @@ export const SYNERGY_MAX_COUNT = 4;
 // A Lâmina de Aluguel é neutra (cls e race nulos) e não conta para nenhuma sinergia.
 export function synergiesFor(team: UnitInst[]): SynergyInfo[] {
   const classCounts: Record<ClassId, number> = { ladina: 0, guardiao: 0, feiticeira: 0, fera: 0 };
-  const raceCounts: Record<RaceId, number> = { elfo: 0, humano: 0, anao: 0, besta: 0 };
+  const raceCounts: Partial<Record<RaceId, number>> = {};
   for (const u of team) {
     const def = UNIT_BY_ID[u.unitId];
     if (!def) continue;
     if (def.cls) classCounts[def.cls]++;
-    if (def.race) raceCounts[def.race]++;
+    if (def.race && RACE_BY_ID[def.race]) raceCounts[def.race] = (raceCounts[def.race] ?? 0) + 1;
   }
   const classInfo: SynergyInfo[] = CLASSES.map((c) => {
     const count = classCounts[c.id];
     return { kind: "classe", id: c.id, name: c.name, icon: c.icon, tiers: c.tiers, count, tier: tierOf(count, c) };
   });
-  const raceInfo: SynergyInfo[] = RACES.map((r) => {
-    const count = raceCounts[r.id];
+  const raceInfo: SynergyInfo[] = DRAFT_RACES.map((r) => {
+    const count = raceCounts[r.id] ?? 0;
     return { kind: "raca", id: r.id, name: r.name, icon: r.icon, tiers: r.tiers, count, tier: tierOf(count, r) };
   });
   return [...classInfo, ...raceInfo];
@@ -346,7 +362,9 @@ export function synergiesFor(team: UnitInst[]): SynergyInfo[] {
 export function synergyPanelFor(team: UnitInst[], rules: MatchRules): SynergyInfo[] {
   return synergiesFor(team)
     .filter((s) =>
-      (s.kind === "classe" ? rules.classes.includes(s.id as ClassId) : rules.races.includes(s.id as RaceId)) &&
+      (s.kind === "classe"
+        ? rules.classes.includes(s.id as ClassId)
+        : DRAFT_RACES.some((r) => r.id === s.id) && rules.races.includes(s.id as RaceId)) &&
       s.count > 0,
     )
     .map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
@@ -364,7 +382,7 @@ export interface MatchRules {
 export function makeRules(seed: number): MatchRules {
   const rand = rng((seed ^ 0x9e3779b9) >>> 0);
   const classes = CLASSES.map((c) => c.id);
-  const races = RACES.map((r) => r.id);
+  const races = DRAFT_RACES.map((r) => r.id);
   shuffle(classes, rand);
   shuffle(races, rand);
   const neutrals = UNITS.filter((u) => !u.hero && u.cls === null && u.race === null);

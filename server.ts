@@ -50,6 +50,7 @@ import { FRAGMENTS_PER_RARITY,
   validateDeck,
 } from "./src/collection";
 import { UNITS, UNIT_BY_ID } from "./src/catalog";
+import { isVeilId } from "./src/veils";
 import { CLASSES, RACES, RARITY_NAME, RARITY_ORDER } from "./src/core";
 import {
   dbEnabled,
@@ -166,6 +167,7 @@ function sanitizeGhost(raw: unknown): StoredGhost | null {
     round: clampInt(o.round, 1, MAX_GHOST_ROUND),
     rulesVersion: typeof o.rulesVersion === "string" ? o.rulesVersion.slice(0, 16) : undefined,
     mmr: normalizeMmr(o.mmr),
+    veilId: isVeilId(o.veilId) ? o.veilId : undefined,
     team,
     at,
   };
@@ -669,6 +671,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
       round,
       rulesVersion: RULES_VERSION,
       mmr: normalizeMmr(acc!.mmr),
+      veilId: isVeilId(body.veilId) ? body.veilId : undefined,
       team,
       at: Date.now(),
     };
@@ -730,6 +733,7 @@ async function handleApi(path: string, req: Request, ip: string): Promise<Respon
         round: g.round,
         rulesVersion: g.rulesVersion,
         mmr: normalizeMmr(g.mmr),
+        veilId: isVeilId(g.veilId) ? g.veilId : undefined,
         team: g.team,
       },
     });

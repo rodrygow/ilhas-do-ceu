@@ -98,6 +98,7 @@ export interface GhostTeam {
   round: number; // rodada em que o time foi salvo
   rulesVersion?: string; // flag da economia (v1.3.9)
   mmr?: number; // MMR do dono no snapshot
+  veilId?: string; // Veil do dono no snapshot (fora de team: não passa por sanitizeTeam/capGhostTeam)
   team: UnitInst[];
 }
 
@@ -122,6 +123,7 @@ export interface GhostCandidate {
   round: number;
   rulesVersion?: string;
   mmr?: number;
+  veilId?: string;
   team: UnitInst[];
   at?: number;
 }

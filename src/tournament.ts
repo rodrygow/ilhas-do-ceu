@@ -272,6 +272,15 @@ export class Tournament {
     return e.ghost && e.ghost.round === this.match.round ? e.ghost.team : e.team;
   }
 
+  // Veil que o participante leva para a luta, espelhando fightTeam(): com ghost,
+  // usa SOMENTE o veilId do ghost; ghost antigo sem veilId luta sem Veil e
+  // nunca herda o Veil do robô. Sem ghost, usa o Veil do próprio participante.
+  private fightVeil(e: Entrant): string | undefined {
+    const g = e.ghost && e.ghost.round === this.match.round ? e.ghost : null;
+    if (g) return isVeilId(g.veilId) ? g.veilId : undefined;
+    return isVeilId(e.veilId) ? e.veilId : undefined;
+  }
+
   // Troca o adversário desta rodada pelo time salvo de outro jogador.
   // O robô continua na tabela do grupo; só o time da luta muda.
   applyGhost(ghost: GhostTeam | null): boolean {
@@ -291,6 +300,7 @@ export class Tournament {
       round: this.match.round,
       rulesVersion: typeof ghost.rulesVersion === "string" ? ghost.rulesVersion : undefined,
       mmr: typeof ghost.mmr === "number" ? ghost.mmr : undefined,
+      veilId: isVeilId(ghost.veilId) ? ghost.veilId : undefined,
       team,
     };
     this.lastOpponentId = opp.ghost.owner ?? null;
@@ -357,9 +367,12 @@ export class Tournament {
       const teamA = a.human ? this.match.human.field : this.fightTeam(a);
       const teamB = b.human ? this.match.human.field : this.fightTeam(b);
       const seed = Math.floor(this.rand() * 0xffffffff) >>> 0;
-      // Veil do humano nesta luta (Veil do oponente/ghost fica para depois).
+      // Veils da luta do humano: o do humano e o do oponente (ghost ou robô).
       const ctx = a.human || b.human
-        ? { veilA: a.human ? a.veilId : undefined, veilB: b.human ? b.veilId : undefined }
+        ? {
+            veilA: a.human ? a.veilId : this.fightVeil(a),
+            veilB: b.human ? b.veilId : this.fightVeil(b),
+          }
         : undefined;
       const res = simulate(teamA, teamB, seed, this.match.round, ctx);
       if (a.human || b.human) {
@@ -1116,6 +1129,7 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
           round: gRound,
           rulesVersion: typeof gv.rulesVersion === "string" ? gv.rulesVersion : undefined,
           mmr: typeof gv.mmr === "number" ? gv.mmr : undefined,
+          veilId: isVeilId(gv.veilId) ? gv.veilId : undefined,
           team: gTeam,
         };
         const prevLastOpponent = t.lastOpponentId;

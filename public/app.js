@@ -2415,6 +2415,12 @@ class Tournament {
   fightTeam(e) {
     return e.ghost && e.ghost.round === this.match.round ? e.ghost.team : e.team;
   }
+  fightVeil(e) {
+    const g = e.ghost && e.ghost.round === this.match.round ? e.ghost : null;
+    if (g)
+      return isVeilId(g.veilId) ? g.veilId : undefined;
+    return isVeilId(e.veilId) ? e.veilId : undefined;
+  }
   applyGhost(ghost) {
     if (!ghost || !Array.isArray(ghost.team) || ghost.team.length === 0)
       return false;
@@ -2435,6 +2441,7 @@ class Tournament {
       round: this.match.round,
       rulesVersion: typeof ghost.rulesVersion === "string" ? ghost.rulesVersion : undefined,
       mmr: typeof ghost.mmr === "number" ? ghost.mmr : undefined,
+      veilId: isVeilId(ghost.veilId) ? ghost.veilId : undefined,
       team
     };
     this.lastOpponentId = opp.ghost.owner ?? null;
@@ -2500,7 +2507,10 @@ class Tournament {
       const teamA = a.human ? this.match.human.field : this.fightTeam(a);
       const teamB = b.human ? this.match.human.field : this.fightTeam(b);
       const seed = Math.floor(this.rand() * 4294967295) >>> 0;
-      const ctx = a.human || b.human ? { veilA: a.human ? a.veilId : undefined, veilB: b.human ? b.veilId : undefined } : undefined;
+      const ctx = a.human || b.human ? {
+        veilA: a.human ? a.veilId : this.fightVeil(a),
+        veilB: b.human ? b.veilId : this.fightVeil(b)
+      } : undefined;
       const res = simulate(teamA, teamB, seed, this.match.round, ctx);
       if (a.human || b.human) {
         for (const u of this.match.human.field)
@@ -3156,6 +3166,7 @@ function restoreTournamentState(raw) {
           round: gRound,
           rulesVersion: typeof gv.rulesVersion === "string" ? gv.rulesVersion : undefined,
           mmr: typeof gv.mmr === "number" ? gv.mmr : undefined,
+          veilId: isVeilId(gv.veilId) ? gv.veilId : undefined,
           team: gTeam
         };
         const prevLastOpponent = t.lastOpponentId;
@@ -4007,7 +4018,8 @@ async function submitTeam() {
     username: account.username,
     pin: sessionPin,
     round: tour.match.round,
-    team
+    team,
+    veilId: tour.human.veilId
   });
 }
 async function saveResult() {
@@ -4500,6 +4512,11 @@ function myVeilBadgeHtml() {
   const veil = tour ? veilById(tour.human.veilId) : null;
   return veil ? ` <span class="veil-badge">${esc(veil.name)}</span>` : "";
 }
+function foeVeilBadgeHtml() {
+  const g = tour ? tour.humanGhost() : null;
+  const veil = g ? veilById(g.veilId) : null;
+  return veil ? ` <span class="veil-badge">${esc(veil.name)}</span>` : "";
+}
 function battleHtml() {
   if (!battle)
     return "";
@@ -4511,7 +4528,7 @@ function battleHtml() {
   <div class="overlay">
     <div class="overlay-card">
       <div class="bhead">
-        <span class="side-name foe-name">${b.opponent}</span>
+        <span class="side-name foe-name">${b.opponent}${foeVeilBadgeHtml()}</span>
         <span class="vs">vs</span>
         <span class="side-name you-name">${avatarHtml(account?.avatar ?? "")} ${esc(tour?.human.name ?? "Você")}${myVeilBadgeHtml()}</span>
       </div>

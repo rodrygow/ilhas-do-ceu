@@ -997,6 +997,7 @@ async function submitTeam(): Promise<void> {
     pin: sessionPin,
     round: tour.match.round,
     team,
+    veilId: tour.human.veilId,
   });
 }
 
@@ -1553,9 +1554,16 @@ function fighterHtml(side: "a" | "b", f: Fighter): string {
   </div>`;
 }
 
-// Badge de batalha: só o Veil do jogador neste commit (oponente fica no Commit 3).
+// Badge de batalha do jogador: mostra o Veil escolhido no draft.
 function myVeilBadgeHtml(): string {
   const veil = tour ? veilById(tour.human.veilId) : null;
+  return veil ? ` <span class="veil-badge">${esc(veil.name)}</span>` : "";
+}
+
+// Badge do oponente: só aparece quando o ghost da rodada tem veilId válido.
+function foeVeilBadgeHtml(): string {
+  const g = tour ? tour.humanGhost() : null;
+  const veil = g ? veilById(g.veilId) : null;
   return veil ? ` <span class="veil-badge">${esc(veil.name)}</span>` : "";
 }
 
@@ -1569,7 +1577,7 @@ function battleHtml(): string {
   <div class="overlay">
     <div class="overlay-card">
       <div class="bhead">
-        <span class="side-name foe-name">${b.opponent}</span>
+        <span class="side-name foe-name">${b.opponent}${foeVeilBadgeHtml()}</span>
         <span class="vs">vs</span>
         <span class="side-name you-name">${avatarHtml(account?.avatar ?? "")} ${esc(tour?.human.name ?? "Você")}${myVeilBadgeHtml()}</span>
       </div>

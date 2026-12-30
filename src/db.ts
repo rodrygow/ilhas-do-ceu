@@ -25,6 +25,7 @@ export interface StoredGhost {
   round: number;
   rulesVersion?: string; // flag da economia (v1.3.9)
   mmr?: number; // MMR do dono no snapshot
+  veilId?: string; // Veil do dono no snapshot
   team: UnitInst[];
   at: number;
 }

@@ -79,6 +79,7 @@ import {
   VEILS,
   VEIL_BY_ID,
   VEIL_DRAFT_SIZE,
+  isVeilId,
   veilDraftForSeed,
   validateVeils,
 } from "../src/veils";
@@ -2963,7 +2964,7 @@ console.log("v1.3.17 ok: painel de sinergias filtra linhas zeradas (0/2)");
   const actionsSrc = battleSrc.slice(actionsStart, battleSrc.indexOf("</div>", actionsStart) + 6);
   const actionActs = [...actionsSrc.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]);
   assert(actionsStart >= 0 && actionActs.length > 0 && actionActs.every((a) => a === "skip"), "batalha só tem a ação Pular animação (sem botão de Poder)");
-  assert(battleSrc.includes("myVeilBadgeHtml") && !battleSrc.includes("foeVeilBadge"), "badge de batalha só do Veil do jogador");
+  assert(battleSrc.includes("myVeilBadgeHtml") && battleSrc.includes("foeVeilBadgeHtml"), "badge de batalha do jogador e do oponente (ghost.veilId)");
   // Fluxo: draft persiste antes de renderizar; escolher não reinicia a rodada;
   // continueTournament só busca ghost no recrutamento.
   const startRunSrc = mainSrcV.slice(mainSrcV.indexOf("function startNewRun"), mainSrcV.indexOf("function chooseVeil"));
@@ -3049,3 +3050,90 @@ console.log("v1.3.18 base ok: Veils (catálogo, draft determinístico, whitelist
   assert(!!outN.result && outN.result.steps.some((s) => s.text.includes("Necromante (Veil)")), "resolveHumanFight passa o Veil do humano");
 }
 console.log("v1.3.18 necromante ok: passiva do Necromante no combate");
+
+// 27) Commit 3: veilId no snapshot de ghost, badge do oponente e whitelist.
+{
+  assert(RULES_VERSION === "1.3.9", "RULES_VERSION continua 1.3.9 no Commit 3");
+
+  // Whitelist rejeita chaves de protótipo e ids fora do catálogo.
+  for (const bad of ["__proto__", "toString", "constructor", "hasOwnProperty", "valueOf", "", "NEcromante", "necromante "]) {
+    assert(!isVeilId(bad), `isVeilId rejeita ${JSON.stringify(bad)}`);
+  }
+  assert(isVeilId("necromante") && isVeilId("escudeiro") && isVeilId("lobo"), "isVeilId aceita os 3 Veils aprovados");
+
+  // Roundtrip de ghost com veilId (fora de team).
+  const tg = new Tournament(55520, { nickname: "Ghost", avatar: "🦊", level: 1 }, starterDeck());
+  tg.startNextRound();
+  const gTeam = sanitizeTeam([{ unitId: tg.match.shopPool()[0].id, stars: 1 }]);
+  const ghostBase = {
+    owner: "jogadora",
+    nickname: "Jogadora",
+    avatar: "🦊",
+    level: 4,
+    round: tg.match.round,
+    rulesVersion: RULES_VERSION,
+    mmr: 1000,
+    veilId: "necromante",
+    team: gTeam,
+  };
+  assert(tg.applyGhost(ghostBase), "ghost com veilId entra no torneio");
+  assert(tg.humanGhost()?.veilId === "necromante", "applyGhost preserva o veilId");
+  assert(tg.humanGhost()?.team.every((u) => (u as unknown as Record<string, unknown>).veilId === undefined), "veilId fica fora de team");
+  const svG: any = JSON.parse(JSON.stringify(saveTournamentState(tg)));
+  assert(svG.ghost.veilId === "necromante", "save guarda o veilId do ghost");
+  const rG = restoreTournamentState(svG)!;
+  assert(rG.humanGhost()?.veilId === "necromante", "restore preserva o veilId do ghost");
+  // veilId adulterado no save é descartado pela whitelist (ghost segue sem Veil).
+  const svBad: any = JSON.parse(JSON.stringify(svG));
+  svBad.ghost.veilId = "__proto__";
+  const rBadG = restoreTournamentState(svBad)!;
+  assert(!!rBadG && rBadG.humanGhost()?.veilId === undefined, "restore descarta veilId fora da whitelist");
+
+  // Luta do humano com ghost: usa o veilId do ghost; ghost antigo sem veilId
+  // luta SEM Veil, mesmo quando o robô substituto tem Veil no torneio.
+  const fightWithGhost = (veilId: string | undefined, botVeil?: string) => {
+    const t = new Tournament(55521, { nickname: "Luta", avatar: "🦊", level: 1 }, starterDeck());
+    t.startNextRound();
+    t.match.human.field = [
+      { uid: 9001, unitId: "pedrinha", stars: 1 },
+      { uid: 9002, unitId: "faisca", stars: 1 },
+    ];
+    const team = sanitizeTeam([{ unitId: "faisca", stars: 1 }, { unitId: "pedrinha", stars: 1 }]);
+    const opp = t.humanOpponent()!;
+    if (botVeil) opp.veilId = botVeil;
+    const g = {
+      owner: "jogadora",
+      nickname: "Jogadora",
+      avatar: "🦊",
+      level: 4,
+      round: t.match.round,
+      rulesVersion: RULES_VERSION,
+      mmr: 1000,
+      team,
+      ...(veilId !== undefined ? { veilId } : {}),
+    };
+    assert(t.applyGhost(g), "ghost de teste aplicado");
+    return t.resolveHumanFight();
+  };
+  const outVeil = fightWithGhost("necromante");
+  assert(
+    !!outVeil.result && outVeil.result.steps.some((s) => s.text.includes("Necromante (Veil)") && s.hit.side === "b"),
+    "ghost com veilId usa a passiva do lado do oponente",
+  );
+  const outOld = fightWithGhost(undefined, "necromante");
+  assert(
+    !!outOld.result && outOld.result.steps.every((s) => !s.text.includes("Necromante (Veil)")),
+    "ghost antigo sem veilId luta sem Veil e não herda o do bot",
+  );
+
+  // UI/server: submit inclui veilId, badge do oponente e sanitizeGhost com whitelist.
+  const mainSrcG = readFileSync("src/main.ts", "utf8");
+  assert(mainSrcG.includes("veilId: tour.human.veilId"), "submit do ghost inclui veilId");
+  assert(mainSrcG.includes("foeVeilBadgeHtml") && mainSrcG.includes("veilById(g.veilId)"), "badge do oponente usa o veilId do ghost");
+  const srvSrc = readFileSync("server.ts", "utf8");
+  assert(
+    srvSrc.includes("isVeilId(o.veilId)") && srvSrc.includes("isVeilId(body.veilId)") && srvSrc.includes("isVeilId(g.veilId)"),
+    "server valida veilId por whitelist no sanitize, submit e resposta",
+  );
+}
+console.log("v1.3.18 ghost veilId ok: snapshot, badge do oponente e whitelist");

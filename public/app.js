@@ -569,7 +569,7 @@ function synergiesFor(team) {
   return [...classInfo, ...raceInfo];
 }
 function synergyPanelFor(team, rules) {
-  return synergiesFor(team).filter((s) => s.kind === "classe" ? rules.classes.includes(s.id) : rules.races.includes(s.id)).map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
+  return synergiesFor(team).filter((s) => (s.kind === "classe" ? rules.classes.includes(s.id) : rules.races.includes(s.id)) && s.count > 0).map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
 }
 function makeRules(seed) {
   const rand = rng((seed ^ 2654435769) >>> 0);
@@ -3082,7 +3082,7 @@ function restoreTournamentState(raw) {
 }
 
 // src/version.ts
-var APP_VERSION = "1.3.16";
+var APP_VERSION = "1.3.17";
 
 // src/main.ts
 var root = document.getElementById("app");

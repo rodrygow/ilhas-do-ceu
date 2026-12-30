@@ -342,10 +342,12 @@ export function synergiesFor(team: UnitInst[]): SynergyInfo[] {
 }
 
 // Painel de sinergias: só classes/raças das regras da partida, contagem limitada a 4/4.
+// Linhas inativas zeradas (0/2) não aparecem no painel.
 export function synergyPanelFor(team: UnitInst[], rules: MatchRules): SynergyInfo[] {
   return synergiesFor(team)
     .filter((s) =>
-      s.kind === "classe" ? rules.classes.includes(s.id as ClassId) : rules.races.includes(s.id as RaceId),
+      (s.kind === "classe" ? rules.classes.includes(s.id as ClassId) : rules.races.includes(s.id as RaceId)) &&
+      s.count > 0,
     )
     .map((s) => ({ ...s, count: Math.min(s.count, SYNERGY_MAX_COUNT) }));
 }

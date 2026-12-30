@@ -2641,7 +2641,7 @@ console.log("v1.3.13 ok: reload no meio da preparacao com ghost mantem torneio, 
   const rLR = makeRules(seedLR);
   const sixFaiscas: UnitInst[] = Array.from({ length: 6 }, (_, i) => ({ uid: i + 1, unitId: "faisca", stars: 1 }));
   const panel = synergyPanelFor(sixFaiscas, rLR);
-  assert(panel.length === rLR.classes.length + rLR.races.length, "painel mostra so as regras da partida");
+  assert(panel.length === 2 && panel.every((s) => s.count > 0), "painel mostra so as regras ativas da partida");
   assert(
     panel.every((s) => (s.kind === "classe" ? rLR.classes.includes(s.id as ClassId) : rLR.races.includes(s.id as RaceId))),
     "painel sem classe ou raca fora das regras",
@@ -2803,3 +2803,41 @@ console.log("v1.3.15 ok: manifesto de artes, icones e avatares confere com os ar
   assert(checks === 20, "20 torneios conferidos na tela final");
 }
 console.log("v1.3.16 ok: itens (bandeja, lembrete, modal, duplicado), recompensas por colocacao, top 4 vitoria, Continuar imediato e confirmacao de Jogar");
+
+// 24) v1.3.17: painel de sinergias oculta linhas inativas zeradas (0/2)
+{
+  let seedZero = -1;
+  for (let s = 1; s < 1000; s++) {
+    const rr = makeRules(s);
+    if (rr.classes.includes("guardiao") && rr.classes.includes("ladina") && rr.races.includes("humano") && rr.races.includes("elfo")) {
+      seedZero = s;
+      break;
+    }
+  }
+  assert(seedZero > 0, "existe partida com Guarda, Sombra, Humano e Elfo");
+  const rZero = makeRules(seedZero);
+  const duo: UnitInst[] = [
+    { uid: 1, unitId: "escudeiro", stars: 1 },
+    { uid: 2, unitId: "faisca", stars: 1 },
+  ];
+  const pZero = synergyPanelFor(duo, rZero);
+  assert(pZero.length === 4, "painel com Escudeiro e Faisca mostra so as 4 sinergias ativas");
+  assert(pZero.every((s) => s.count > 0), "painel sem nenhuma linha 0/2");
+  assert(!pZero.some((s) => s.count === 0), "linha inativa zerada fica fora do painel");
+  const activeIds = pZero.map((s) => s.id).sort();
+  assert(activeIds.join(",") === ["elfo", "guardiao", "humano", "ladina"].sort().join(","), "painel mostra Guarda, Sombra, Humano e Elfo");
+  for (const id of rZero.classes) {
+    if (id !== "guardiao" && id !== "ladina") {
+      assert(!pZero.some((s) => s.kind === "classe" && s.id === id), `classe zerada ${id} fora do painel`);
+    }
+  }
+  for (const id of rZero.races) {
+    if (id !== "humano" && id !== "elfo") {
+      assert(!pZero.some((s) => s.kind === "raca" && s.id === id), `raca zerada ${id} fora do painel`);
+    }
+  }
+  assert(pZero.every((s) => s.count === 1 && s.tier === -1), "sinergias 1/2 continuam visiveis como inativas (1/2)");
+  // Campo vazio: painel nao mostra nenhuma linha zerada.
+  assert(synergyPanelFor([], rZero).length === 0, "campo vazio nao mostra linhas 0/2");
+}
+console.log("v1.3.17 ok: painel de sinergias filtra linhas zeradas (0/2)");

@@ -20,6 +20,7 @@ import {
 import { HAND_SIZE, Match, PORTAL_ID, SHOP_SIZE, botDeckFor, botTeamFor, legacyShopLevel, unitPower } from "./game";
 import { capGhostTeam, type GhostTeam } from "./ghosts";
 import { coinReward, xpReward, type TournamentSummary } from "./account";
+import { isVeilId, veilDraftForSeed } from "./veils";
 
 export const GROUP_SIZE = 8;
 export const GROUP_ROUNDS = 7;
@@ -42,6 +43,7 @@ export interface Entrant {
   botLevel?: number; // nível da loja do robô (mesma economia manual)
   botDiscount?: number; // desconto do próximo upgrade do robô
   ghost?: GhostTeam; // time salvo de outro jogador (partida assíncrona) nesta rodada
+  veilId?: string; // Veil escolhido no draft inicial (só em torneios novos)
   team: UnitInst[];
   group: "A" | "B";
   points: number;
@@ -158,10 +160,12 @@ export class Tournament {
   resolved: ResolvedRound | null = null; // resultado gravado da rodada atual
   lastResult: BattleResult | null = null; // resultado da luta em memória (não vai para o save)
   lastOpponentId: string | null = null; // dono do último ghost enfrentado (evita repetição)
+  veilDraft: string[] = []; // oferta 1-de-3 do draft inicial (determinística pelo seed)
 
   constructor(seed: number, profile: Profile, deck: string[] | null = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
+    this.veilDraft = veilDraftForSeed(this.seed);
     this.match = new Match((this.seed ^ 0x51ed270b) >>> 0, deck);
     const activeClasses = CLASSES.filter((c) => this.match.rules.classes.includes(c.id));
     const human: Entrant = {
@@ -240,6 +244,20 @@ export class Tournament {
   // Quem do grupo ainda pode passar (top 4).
   qualifiesInGroup(g: "A" | "B"): Entrant[] {
     return this.standing(g).slice(0, QUALIFY_PER_GROUP);
+  }
+
+  // Draft inicial de Veils pendente: torneio novo que ainda não escolheu.
+  // Save antigo (sem veilDraft) e torneio já escolhido não pedem draft.
+  veilDraftPending(): boolean {
+    return !this.human.veilId && this.veilDraft.length > 0;
+  }
+
+  // Escolhe 1 Veil da oferta atual. Não troca depois de escolhido.
+  chooseVeil(id: string): boolean {
+    if (!this.veilDraftPending()) return false;
+    if (!this.veilDraft.includes(id) || !isVeilId(id)) return false;
+    this.human.veilId = id;
+    return true;
   }
 
   humanOpponent(): Entrant | null {
@@ -581,6 +599,7 @@ export interface SavedEntrantState {
   botDeck?: string[];
   botLevel?: number;
   botDiscount?: number;
+  veilId?: string;
   team: UnitInst[];
   group: "A" | "B";
   points: number;
@@ -613,6 +632,7 @@ export interface SavedTournamentState {
   resolved?: ResolvedRound | null; // resultado gravado da rodada atual (opcional: save antigo não tem)
   lastOpponent?: string | null; // dono do último ghost enfrentado (v1.3.10+)
   ghost?: GhostTeam | null; // ghost aplicado à rodada atual (v1.3.12+); save antigo não tem
+  veilDraft?: string[]; // oferta do draft de Veils (torneios novos); save antigo não tem
 }
 
 function copyUnits(list: UnitInst[]): UnitInst[] {
@@ -661,6 +681,7 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
       botDeck: e.botDeck ? [...e.botDeck] : undefined,
       botLevel: e.botLevel,
       botDiscount: e.botDiscount,
+      veilId: e.veilId,
       team: copyUnits(e.team),
       group: e.group,
       points: e.points,
@@ -685,6 +706,7 @@ export function saveTournamentState(t: Tournament): SavedTournamentState {
     resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
     lastOpponent: t.lastOpponentId,
     ghost: ghost ? { ...ghost, team: copyUnits(ghost.team) } : null,
+    veilDraft: t.veilDraft.length ? [...t.veilDraft] : undefined,
   };
 }
 
@@ -852,6 +874,8 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
         placement: intIn(e.placement, 0, 16) ?? 0,
       };
       if (typeof e.favClass === "string" && CLASSES.some((c) => c.id === e.favClass)) entrant.favClass = e.favClass as ClassId;
+      // Whitelist do Veil: id fora do catálogo é ignorado (save segue válido, sem Veil).
+      if (isVeilId(e.veilId)) entrant.veilId = e.veilId;
       if (Array.isArray(e.botDeck)) {
         entrant.botDeck = e.botDeck.filter((x): x is string => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
       }
@@ -873,6 +897,16 @@ export function restoreTournamentState(raw: unknown): Tournament | null {
       : { nickname: "Você", avatar: "🦊", level: 1 },
     deck,
   );
+  // Draft de Veils: só existe em save novo (com veilDraft). Save antigo fica
+  // sem Veil e sem draft retroativo. A oferta é sempre a determinística do seed.
+  t.veilDraft = [];
+  if (Array.isArray(raw.veilDraft)) {
+    const expected = veilDraftForSeed(seed);
+    const saved = raw.veilDraft.filter((x): x is string => isVeilId(x));
+    const sameOrder = saved.length === expected.length && saved.every((id, k) => id === expected[k]);
+    if (!sameOrder) salvageLog("draft de Veils inválido; usando a oferta do seed");
+    t.veilDraft = expected;
+  }
   let keepEntrants = entrantsOk && !!human;
   if (keepEntrants) {
     const ga = entrants.filter((e) => e.group === "A");

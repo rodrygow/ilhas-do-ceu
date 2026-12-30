@@ -2196,6 +2196,46 @@ function capGhostTeam(team, round) {
   });
 }
 
+// src/veils.ts
+var VEILS = [
+  {
+    id: "necromante",
+    name: "Necromante",
+    avatar: "art:necromante",
+    groups: ["feiticeira"],
+    draftSlot: 1,
+    isPlaceholderArt: true
+  },
+  {
+    id: "escudeiro",
+    name: "Escudeiro",
+    avatar: "art:escudeiro",
+    groups: ["guardiao", "humano"],
+    draftSlot: 2,
+    isPlaceholderArt: true
+  },
+  {
+    id: "lobo",
+    name: "Lobo",
+    avatar: "art:lobo",
+    groups: ["fera", "besta"],
+    draftSlot: 3,
+    isPlaceholderArt: true
+  }
+];
+var VEIL_BY_ID = Object.fromEntries(VEILS.map((v) => [v.id, v]));
+function isVeilId(id) {
+  return typeof id === "string" && Object.prototype.hasOwnProperty.call(VEIL_BY_ID, id);
+}
+function veilById(id) {
+  return isVeilId(id) ? VEIL_BY_ID[id] : null;
+}
+function veilDraftForSeed(seed) {
+  const ids = VEILS.map((v) => v.id);
+  shuffle(ids, rng((seed >>> 0 ^ 1986357612) >>> 0));
+  return ids;
+}
+
 // src/tournament.ts
 var GROUP_SIZE = 8;
 var GROUP_ROUNDS = 7;
@@ -2265,9 +2305,11 @@ class Tournament {
   resolved = null;
   lastResult = null;
   lastOpponentId = null;
+  veilDraft = [];
   constructor(seed, profile, deck = null) {
     this.seed = seed >>> 0;
     this.rand = rng(this.seed);
+    this.veilDraft = veilDraftForSeed(this.seed);
     this.match = new Match((this.seed ^ 1374496523) >>> 0, deck);
     const activeClasses = CLASSES.filter((c) => this.match.rules.classes.includes(c.id));
     const human = {
@@ -2331,6 +2373,17 @@ class Tournament {
   }
   qualifiesInGroup(g) {
     return this.standing(g).slice(0, QUALIFY_PER_GROUP);
+  }
+  veilDraftPending() {
+    return !this.human.veilId && this.veilDraft.length > 0;
+  }
+  chooseVeil(id) {
+    if (!this.veilDraftPending())
+      return false;
+    if (!this.veilDraft.includes(id) || !isVeilId(id))
+      return false;
+    this.human.veilId = id;
+    return true;
   }
   humanOpponent() {
     const pr = this.pairings.find(([a, b]) => a.human || b.human);
@@ -2660,6 +2713,7 @@ function saveTournamentState(t) {
       botDeck: e.botDeck ? [...e.botDeck] : undefined,
       botLevel: e.botLevel,
       botDiscount: e.botDiscount,
+      veilId: e.veilId,
       team: copyUnits(e.team),
       group: e.group,
       points: e.points,
@@ -2683,7 +2737,8 @@ function saveTournamentState(t) {
     nextUid: t.nextUid,
     resolved: t.resolved ? { ...t.resolved, notes: [...t.resolved.notes] } : null,
     lastOpponent: t.lastOpponentId,
-    ghost: ghost ? { ...ghost, team: copyUnits(ghost.team) } : null
+    ghost: ghost ? { ...ghost, team: copyUnits(ghost.team) } : null,
+    veilDraft: t.veilDraft.length ? [...t.veilDraft] : undefined
   };
 }
 function isObj(v) {
@@ -2849,6 +2904,8 @@ function restoreTournamentState(raw) {
       };
       if (typeof e.favClass === "string" && CLASSES.some((c) => c.id === e.favClass))
         entrant.favClass = e.favClass;
+      if (isVeilId(e.veilId))
+        entrant.veilId = e.veilId;
       if (Array.isArray(e.botDeck)) {
         entrant.botDeck = e.botDeck.filter((x) => typeof x === "string" && !!UNIT_BY_ID[x]).slice(0, 12);
       }
@@ -2864,6 +2921,15 @@ function restoreTournamentState(raw) {
     entrantsOk = false;
   }
   const t = new Tournament(seed, human ? { nickname: human.name, avatar: human.avatar, level: human.level } : { nickname: "Você", avatar: "\uD83E\uDD8A", level: 1 }, deck);
+  t.veilDraft = [];
+  if (Array.isArray(raw.veilDraft)) {
+    const expected = veilDraftForSeed(seed);
+    const saved = raw.veilDraft.filter((x) => isVeilId(x));
+    const sameOrder = saved.length === expected.length && saved.every((id, k) => id === expected[k]);
+    if (!sameOrder)
+      salvageLog("draft de Veils inválido; usando a oferta do seed");
+    t.veilDraft = expected;
+  }
   let keepEntrants = entrantsOk && !!human;
   if (keepEntrants) {
     const ga = entrants.filter((e) => e.group === "A");
@@ -3613,10 +3679,44 @@ function startNewRun() {
   runSave = "idle";
   fighting = false;
   ghostLoading = false;
+  screen = "game";
+  if (tour.veilDraftPending()) {
+    tour.startNextRound();
+    match = tour.match;
+    view = "veil";
+    render();
+    persistRun();
+    return;
+  }
   view = "tload";
   loadStage = "loading";
-  screen = "game";
   render();
+  loadTimer = window.setTimeout(() => {
+    loadTimer = null;
+    loadStage = "ready";
+    if (screen === "game" && view === "tload")
+      render();
+  }, 1700);
+}
+function chooseVeil(id) {
+  if (!tour || screen !== "game" || view !== "veil")
+    return;
+  if (!tour.chooseVeil(id))
+    return;
+  stopTimer();
+  if (loadTimer !== null) {
+    clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+  match = tour.match;
+  diary = [];
+  battle = null;
+  sel = null;
+  gameMsg = "";
+  view = "tload";
+  loadStage = "loading";
+  render();
+  persistRun();
   loadTimer = window.setTimeout(() => {
     loadTimer = null;
     loadStage = "ready";
@@ -3627,7 +3727,8 @@ function startNewRun() {
 function enterTournament() {
   if (!tour || view !== "tload" || loadStage !== "ready")
     return;
-  tour.startNextRound();
+  if (tour.groupRound === 0 && tour.livesRound === 0)
+    tour.startNextRound();
   view = "recruit";
   render();
   persistRun();
@@ -3836,12 +3937,12 @@ async function continueTournament() {
   savePending = false;
   fighting = false;
   ghostLoading = false;
-  view = t.resolved ? "result" : "recruit";
+  view = t.resolved ? "result" : t.veilDraftPending() ? "veil" : "recruit";
   screen = "game";
   render();
   if (runSynced)
     persistRun();
-  if (!t.resolved)
+  if (view === "recruit")
     loadGhost();
 }
 async function loadGhost() {
@@ -3954,7 +4055,47 @@ function headerHtml() {
       <span class="pill">Loja Nv <b>${match.shopLevel()}</b></span>
       <span class="pill pill-gold">${iconHtml("ouro")} <b>${match.gold}</b></span>
     </div>
-  </header>`;
+  </header>${veilHudHtml()}`;
+}
+function veilHudHtml() {
+  const t = tour;
+  const veil = t ? veilById(t.human.veilId) : null;
+  if (!t || !veil)
+    return "";
+  const stat = t.phase === "grupos" ? `\uD83C\uDFC5 <b>${t.human.points}</b> pts` : t.phase === "vidas" ? `${iconHtml("vida")} <b>${t.human.lives}</b> vidas` : "";
+  return `<div class="veil-hud">
+    <span class="veil-portrait">${avatarHtml(veil.avatar)}</span>
+    <div class="veil-info">
+      <span class="veil-name">Veil · <b>${esc(veil.name)}</b></span>
+      ${stat ? `<span class="veil-stat">${stat}</span>` : ""}
+    </div>
+  </div>`;
+}
+function veilDraftHtml() {
+  const t = tour;
+  if (!t)
+    return "";
+  const groupNames = new Map([
+    ...CLASSES.map((c) => [c.id, c.name]),
+    ...RACES.map((r) => [r.id, r.name])
+  ]);
+  const cards = t.veilDraft.map((id) => {
+    const veil = VEIL_BY_ID[id];
+    if (!veil)
+      return "";
+    const groups = veil.groups.map((g) => `<span class="veil-group">${esc(groupNames.get(g) ?? g)}</span>`).join("");
+    return `<button type="button" class="veil-card" data-act="pick-veil" data-v="${esc(veil.id)}">
+        ${avatarHtml(veil.avatar)}
+        <b class="veil-card-name">${esc(veil.name)}</b>
+        <span class="veil-card-groups">${groups}</span>
+      </button>`;
+  }).join("");
+  return `<header>${brandHtml()}<div class="hstats"><span class="pill">${iconHtml("luta")} Draft de Veils</span></div></header>
+  <div class="overlay"><div class="overlay-card veil-draft">
+    <h1>Escolha seu Veil</h1>
+    <p class="muted">Você leva 1 Veil para este torneio. A oferta é fixa pelo torneio e não muda ao recarregar a página.</p>
+    <div class="veil-draft-row">${cards}</div>
+  </div></div>`;
 }
 function opponentBarHtml() {
   const t = tour;
@@ -4333,6 +4474,10 @@ function fighterHtml(side, f) {
     <div class="escudo-slot">${status}</div>
   </div>`;
 }
+function myVeilBadgeHtml() {
+  const veil = tour ? veilById(tour.human.veilId) : null;
+  return veil ? ` <span class="veil-badge">${esc(veil.name)}</span>` : "";
+}
 function battleHtml() {
   if (!battle)
     return "";
@@ -4346,7 +4491,7 @@ function battleHtml() {
       <div class="bhead">
         <span class="side-name foe-name">${b.opponent}</span>
         <span class="vs">vs</span>
-        <span class="side-name you-name">${avatarHtml(account?.avatar ?? "")} ${esc(tour?.human.name ?? "Você")}</span>
+        <span class="side-name you-name">${avatarHtml(account?.avatar ?? "")} ${esc(tour?.human.name ?? "Você")}${myVeilBadgeHtml()}</span>
       </div>
       <div class="bteam" id="team-b">${listB.length ? listB.map((f) => fighterHtml("b", f)).join("") : empty}</div>
       <div class="log" id="battle-log"><div class="muted">A luta começa…</div></div>
@@ -4816,6 +4961,8 @@ function render() {
     root.innerHTML = homeHtml();
   } else if (screen === "collection") {
     root.innerHTML = collectionHtml();
+  } else if (view === "veil") {
+    root.innerHTML = veilDraftHtml();
   } else if (view === "tload") {
     root.innerHTML = loadHtml();
   } else if (view === "battle") {
@@ -4994,6 +5141,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "confirm-play":
       startNewRun();
+      break;
+    case "pick-veil":
+      chooseVeil(el.dataset.v ?? "");
       break;
     case "cancel-play":
       confirmPlay = false;

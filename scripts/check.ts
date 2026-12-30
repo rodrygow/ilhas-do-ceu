@@ -76,6 +76,13 @@ import {
   type GhostDrawContext,
 } from "../src/ghosts";
 import {
+  VEILS,
+  VEIL_BY_ID,
+  VEIL_DRAFT_SIZE,
+  veilDraftForSeed,
+  validateVeils,
+} from "../src/veils";
+import {
   BOOSTER_SIZE,
   DECK_SIZE,
   FRAGMENTS_PER_RARITY,
@@ -2841,3 +2848,131 @@ console.log("v1.3.16 ok: itens (bandeja, lembrete, modal, duplicado), recompensa
   assert(synergyPanelFor([], rZero).length === 0, "campo vazio nao mostra linhas 0/2");
 }
 console.log("v1.3.17 ok: painel de sinergias filtra linhas zeradas (0/2)");
+
+// 25) Base dos Veils: catálogo, whitelist/restore de veilId, save antigo,
+// draft determinístico sem rerrolagem, HUD estático e RULES_VERSION intacta.
+{
+  assert(RULES_VERSION === "1.3.9", "RULES_VERSION continua 1.3.9");
+
+  // Catálogo aprovado: só os 3 ids da tabela, sem campos de carta/stats.
+  const cats = validateVeils();
+  assert(cats.length === 0, "catálogo de Veils válido: " + cats.join("; "));
+  assert(VEILS.length === VEIL_DRAFT_SIZE && VEILS.length === 3, "catálogo tem 3 Veils");
+  assert(VEILS.map((v) => v.id).join(",") === "necromante,escudeiro,lobo", "ids aprovados de Veil");
+  assert(VEIL_BY_ID["necromante"].groups.join(",") === "feiticeira", "Necromante usa feiticeira");
+  assert(VEIL_BY_ID["escudeiro"].groups.join(",") === "guardiao,humano", "Escudeiro usa guardiao e humano");
+  assert(VEIL_BY_ID["lobo"].groups.join(",") === "fera,besta", "Lobo usa fera e besta");
+  for (const v of VEILS) {
+    assert(v.isPlaceholderArt === true, `Veil ${v.id} é placeholder`);
+    assert(avatarArtFile(v.avatar) !== null, `avatar do Veil ${v.id} existe em art.ts`);
+    for (const key of ["cls", "race", "atk", "hp", "cost"]) {
+      assert(!(key in (v as unknown as Record<string, unknown>)), `Veil ${v.id} não define ${key}`);
+    }
+  }
+  assert(validateVeils().length === 0, "catálogo revalida limpo");
+
+  // Draft 1-de-3 determinístico pelo seed: mesma seed, mesma oferta e ordem.
+  const dA = veilDraftForSeed(55501);
+  const dB = veilDraftForSeed(55501);
+  assert(dA.join(",") === dB.join(","), "draft é determinístico pelo seed");
+  assert(dA.length === 3 && new Set(dA).size === 3, "draft tem 3 Veils únicos");
+  assert(dA.every((id) => !!VEIL_BY_ID[id]), "draft só tem ids aprovados");
+  const seenOrders = new Set<string>();
+  for (let s = 1; s <= 40; s++) seenOrders.add(veilDraftForSeed(s).join(","));
+  assert(seenOrders.size > 1, "seed diferente muda a ordem da oferta");
+
+  // Novo torneio: draft pendente; escolha trava o Veil e não troca depois.
+  const tv = new Tournament(55502, { nickname: "Veil", avatar: "🦊", level: 1 }, starterDeck());
+  assert(tv.veilDraftPending(), "torneio novo começa com draft pendente");
+  assert(!tv.human.veilId, "torneio novo começa sem Veil escolhido");
+  const offer = tv.veilDraft.slice();
+  assert(offer.join(",") === veilDraftForSeed(55502).join(","), "oferta do torneio segue o seed");
+  assert(!tv.chooseVeil("invalido"), "Veil fora do catálogo é recusado");
+  assert(!tv.chooseVeil("nao-oferta"), "Veil fora da oferta é recusado");
+  assert(offer.length === 3 && !tv.human.veilId, "escolha inválida não muda o draft");
+  assert(tv.chooseVeil(offer[0]), "escolher Veil da oferta funciona");
+  assert(tv.human.veilId === offer[0] && !tv.veilDraftPending(), "Veil fica gravado no humano");
+  assert(!tv.chooseVeil(offer[1]) && tv.human.veilId === offer[0], "não dá para trocar o Veil depois");
+
+  // Persistência: veilId e draft salvos e restaurados.
+  tv.startNextRound();
+  const stV = JSON.parse(JSON.stringify(saveTournamentState(tv)));
+  assert(Array.isArray(stV.veilDraft) && stV.veilDraft.join(",") === offer.join(","), "save guarda o draft");
+  assert(stV.entrants.find((e: any) => e.human).veilId === offer[0], "save guarda o veilId do humano");
+  const rv1 = restoreTournamentState(stV)!;
+  assert(rv1.human.veilId === offer[0], "restore mantém o veilId");
+  assert(!rv1.veilDraftPending(), "restore com veilId não reabre o draft");
+  assert(!rv1.chooseVeil(offer[1]) && rv1.human.veilId === offer[0], "F5 não troca o Veil escolhido");
+
+  // Draft salvo sem escolha: F5 mostra a mesma oferta, sem rerrolar.
+  // Fluxo real: rodada 1 já iniciada ao abrir o draft; F5 restaura e escolhe
+  // sem avançar rodada nem buscar ghost antes do recrutamento.
+  const tNo = new Tournament(55503, { nickname: "Draft", avatar: "🦊", level: 1 }, starterDeck());
+  tNo.startNextRound();
+  const offerNo = tNo.veilDraft.slice();
+  const stNo = JSON.parse(JSON.stringify(saveTournamentState(tNo)));
+  assert(stNo.match.round === 1, "save do draft já está na rodada 1");
+  const rNo = restoreTournamentState(stNo)!;
+  assert(rNo.veilDraftPending(), "save sem escolha reabre o draft");
+  assert(!rNo.human.veilId, "save sem escolha continua sem Veil");
+  assert(rNo.match.round === 1, "restore do draft mantém a rodada 1");
+  assert(rNo.veilDraft.join(",") === offerNo.join(","), "F5 não rerrola a oferta do draft");
+  assert(rNo.humanGhost() === null && !rNo.human.ghost, "restore do draft não aplica ghost prematuro");
+  assert(!rNo.chooseVeil("invalido") && !rNo.human.veilId, "restore do draft recusa Veil inválido");
+  assert(rNo.chooseVeil(offerNo[1]) && rNo.human.veilId === offerNo[1], "restore do draft aceita Veil da oferta");
+  assert(rNo.match.round === 1 && rNo.groupRound === 1, "escolher Veil restaurado não avança a rodada");
+  assert(rNo.humanGhost() === null && !rNo.human.ghost, "escolher Veil restaurado não aplica ghost");
+  assert(tNo.chooseVeil(offerNo[2]) && tNo.human.veilId === offerNo[2], "save original segue aceitando os mesmos Veils");
+  // Ordem adulterada no save é corrigida para a oferta determinística do seed.
+  const tTamper = new Tournament(55504, { nickname: "Tamper", avatar: "🦊", level: 1 }, starterDeck());
+  tTamper.startNextRound();
+  const stTamper = JSON.parse(JSON.stringify(saveTournamentState(tTamper)));
+  stTamper.veilDraft = [...stTamper.veilDraft].reverse();
+  const rT = restoreTournamentState(stTamper)!;
+  assert(rT.veilDraft.join(",") === veilDraftForSeed(55504).join(","), "restore ignora draft adulterado e usa o seed");
+
+  // Whitelist: veilId inválido é descartado sem quebrar o save.
+  const stBadVeil = JSON.parse(JSON.stringify(saveTournamentState(tv)));
+  for (const e of stBadVeil.entrants) if (e.human) e.veilId = "invalido";
+  const rBad = restoreTournamentState(stBadVeil);
+  assert(!!rBad, "save com veilId inválido não é rejeitado");
+  assert(!rBad!.human.veilId, "veilId fora da whitelist é descartado");
+
+  // Save antigo (sem veilId e sem veilDraft): segue sem Veil, sem draft retroativo.
+  const stOld = JSON.parse(JSON.stringify(saveTournamentState(tv)));
+  delete stOld.veilDraft;
+  for (const e of stOld.entrants) delete e.veilId;
+  const rOld = restoreTournamentState(stOld)!;
+  assert(!rOld.human.veilId, "save antigo restaura sem Veil");
+  assert(rOld.veilDraft.length === 0 && !rOld.veilDraftPending(), "save antigo não ganha draft retroativo");
+  assert(!rOld.chooseVeil("necromante"), "save antigo não aceita escolha de Veil");
+  assert(rOld.match.round === tv.match.round, "save antigo mantém o resto do estado");
+
+  // UI/CSS: HUD estático, retrato 44-48px, sem botão de Poder na batalha.
+  const mainSrcV = readFileSync("src/main.ts", "utf8");
+  const cssV = readFileSync("public/style.css", "utf8");
+  assert(mainSrcV.includes("veil-hud") && mainSrcV.includes("veilDraftHtml") && mainSrcV.includes("pick-veil"), "HUD e draft de Veils na UI");
+  const hudRule = cssV.slice(cssV.indexOf(".veil-hud {"), cssV.indexOf(".veil-hud {") + 300);
+  assert(hudRule.includes("grid-template-columns: 48px minmax(0, 1fr)"), "HUD do Veil usa grid minmax(0,1fr)");
+  assert(!hudRule.includes("sticky"), "HUD do Veil não é sticky");
+  const battleStart = mainSrcV.indexOf("function battleHtml");
+  const battleEnd = mainSrcV.indexOf("function statusesHtml");
+  const battleSrc = mainSrcV.slice(battleStart, battleEnd);
+  // Ações da batalha: só "skip" durante a animação (sem botão de Poder).
+  const actionsStart = battleSrc.indexOf("id=\"battle-actions\"");
+  const actionsSrc = battleSrc.slice(actionsStart, battleSrc.indexOf("</div>", actionsStart) + 6);
+  const actionActs = [...actionsSrc.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]);
+  assert(actionsStart >= 0 && actionActs.length > 0 && actionActs.every((a) => a === "skip"), "batalha só tem a ação Pular animação (sem botão de Poder)");
+  assert(battleSrc.includes("myVeilBadgeHtml") && !battleSrc.includes("foeVeilBadge"), "badge de batalha só do Veil do jogador");
+  // Fluxo: draft persiste antes de renderizar; escolher não reinicia a rodada;
+  // continueTournament só busca ghost no recrutamento.
+  const startRunSrc = mainSrcV.slice(mainSrcV.indexOf("function startNewRun"), mainSrcV.indexOf("function chooseVeil"));
+  const veilIdx = startRunSrc.indexOf("view = \"veil\"");
+  const persistIdx = startRunSrc.indexOf("persistRun()");
+  assert(startRunSrc.includes("tour.startNextRound()") && persistIdx >= 0 && persistIdx > veilIdx, "startNewRun persiste o draft ao abrir o Veil");
+  const chooseSrc = mainSrcV.slice(mainSrcV.indexOf("function chooseVeil"), mainSrcV.indexOf("function enterTournament"));
+  assert(chooseSrc.includes("persistRun()") && !chooseSrc.includes("startNextRound()"), "chooseVeil entra em recrutar sem iniciar rodada de novo");
+  const contSrc = mainSrcV.slice(mainSrcV.indexOf("async function continueTournament"), mainSrcV.indexOf("async function loadGhost"));
+  assert(contSrc.includes("if (view === \"recruit\") void loadGhost();"), "continueTournament só busca ghost no recrutamento");
+}
+console.log("v1.3.18 base ok: Veils (catálogo, draft determinístico, whitelist veilId, save antigo sem Veil, HUD estático)");
